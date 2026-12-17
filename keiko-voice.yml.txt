@@ -1,0 +1,58 @@
+name: 惠子さんの秘書 音声生成と公開
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: keiko-pages
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      - name: Prepare site
+        run: |
+          mkdir -p _site/voices
+          cp index.html style.css data.js voice.js app.js sw.js manifest.webmanifest icon-192.png icon-512.png _site/
+          sed -i "s/omoide-hiroba-v5-offline-voice/omoide-hiroba-v5-${GITHUB_RUN_ID}/" _site/sw.js
+      - name: Cache generated voice
+        id: voice-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            _site/voices
+            _site/voice-manifest.json
+          key: voicevox-kurono-v1-${{ hashFiles('data.js', 'voice.js', 'generate-voice.cjs') }}
+      - name: Generate Japanese audio
+        if: steps.voice-cache.outputs.cache-hit != 'true'
+        run: |
+          if ! command -v ffmpeg >/dev/null; then sudo apt-get update && sudo apt-get install -y ffmpeg; fi
+          docker run -d --name voicevox -p 127.0.0.1:50021:50021 ghcr.io/voicevox/voicevox_engine:cpu-0.26.2
+          for x in $(seq 1 180); do
+            if curl -fsS http://127.0.0.1:50021/speakers >/dev/null; then break; fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:50021/speakers >/dev/null || { docker logs voicevox; exit 1; }
+          node generate-voice.cjs _site
+      - name: Verify generated site
+        run: |
+          node -e "const fs=require('fs');const m=JSON.parse(fs.readFileSync('_site/voice-manifest.json'));if(Object.keys(m.clips).length<400)throw Error('missing audio');for(const v of Object.values(m.clips))if(!fs.statSync('_site/'+v).size)throw Error(v)"
+          du -sh _site
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

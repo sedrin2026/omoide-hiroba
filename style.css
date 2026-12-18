@@ -86,3 +86,26 @@ body.talk-screen .volume-bar button{min-height:40px}
 .calc-timer{border:2px solid #9dbfe6;font-size:21px}
 .calc-timer.finished .timer-bar{background:#8394a7}
 @media(max-height:560px){#home .greeting{gap:3px;padding:6px}#home .companion h1{font-size:17px}#home .face{width:33px;height:33px}#home #answers button{min-height:44px}#home .speech-frame{min-height:55px}#home .talk-tools button{min-height:36px}#home #clock{font-size:26px}#home #weather{font-size:13px}}
+
+
+/* V19: full game menu with no repeated prompt button. Keep all five activities visible. */
+body.games-screen main{padding:4px 9px max(4px,env(safe-area-inset-bottom))}
+body.games-screen header{padding:6px 12px 3px}
+body.games-screen .volume-bar{padding:0 12px 5px}
+body.games-screen .volume-bar button{min-height:40px}
+#games:not([hidden]){display:flex;flex-direction:column;gap:6px;height:var(--games-room,calc(100vh - 104px));min-height:376px}
+#games .game-greeting{padding:7px 9px;margin:0;flex:none}
+#games .game-greeting h1{font-size:clamp(17px,4.9vw,22px);line-height:1.25}
+#games .game-greeting .face{width:42px;height:42px}
+#games .tiles{flex:1 1 auto;min-height:0;grid-template-rows:repeat(2,minmax(0,1fr)) auto;gap:6px;margin:0}
+#games .tiles button:not(.full){min-height:0;padding:5px;gap:3px;overflow:hidden}
+#games .tiles .tile-art{height:0;min-height:0;flex:1 1 0;max-width:130px;aspect-ratio:auto;object-fit:contain}
+#games .tiles .tile-label{flex:none;font-size:clamp(17px,5vw,23px);line-height:1.2}
+#games .tiles .photos-tile .tile-label{font-size:clamp(16px,4.6vw,22px)}
+#games .tiles .full{min-height:46px;padding:5px 8px;font-size:22px;gap:10px}
+#games .tiles .full span{font-size:23px}
+#games #restartTalk,#games #closeApp{min-height:43px;padding:5px;margin:0;flex:none;font-size:19px}
+#home #answers:not([hidden]){animation:answers-arrive 180ms ease-out}
+@keyframes answers-arrive{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:translateY(0)}}
+@media(prefers-reduced-motion:reduce){#home #answers:not([hidden]){animation:none}}
+@media(max-height:620px){#games:not([hidden]){gap:4px}#games .game-greeting{padding:4px 7px}#games .game-greeting .face{width:34px;height:34px}#games .tiles{gap:4px}#games #restartTalk,#games #closeApp{min-height:40px}}

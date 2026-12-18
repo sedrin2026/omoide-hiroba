@@ -1,10 +1,10 @@
 // Shared between the web app and the offline audio generator.
 // Each entry includes its position in the text, so captions can follow the audio.
-function voicePlan(text){
+function voicePlan(text,{joinName=false}={}){
  const result=[];
  function add(key,start,end){if(key)result.push({key,start,end})}
  function parse(part,start){
-  if(part.startsWith('惠子さん、')){add('惠子さん、',start,start+5);parse(part.slice(5),start+5);return}
+  if(!joinName&&part.startsWith('惠子さん、')){add('惠子さん、',start,start+5);parse(part.slice(5),start+5);return}
   const date=part.match(/^今日は(\d+)月(\d+)日\s*([日月火水木金土])曜日です。$/);
   const time=part.match(/^ただいま(\d+)時(\d+)分です。$/);
   const num=part.match(/^答えは\s*(\d+)\s*です。$/);
@@ -40,5 +40,15 @@ function voiceCatalog(){
  for(let i=0;i<24;i++)keys.add(i+'時');
  for(let i=0;i<60;i++)keys.add(i+'分です。');
  for(let i=0;i<=99;i++)keys.add(String(i));
+ // Render naturally connected name + sentence clips for the actual places where we address her.
+ const nameTexts=[
+  ...Object.values(GREETINGS).flat().map(g=>'惠子さん、'+g.replace(/^.*?[。！？]/,'')),
+  ...[...Object.values(RESPONSES.meal).flat(),...Object.values(RESPONSES.med).flat(),
+     ...FRIENDLY_TOPICS.flatMap(t=>Object.values(t.replies).flat()),
+     ...Object.values(TIME_TOPICS).flat().flatMap(t=>Object.values(t.replies).flat())].map(t=>'惠子さん、'+t),
+  ...FRIENDLY_TOPICS.map(t=>t.text),...Object.values(TIME_TOPICS).flat().map(t=>t.text),
+  '惠子さん、それでは今日は何をして遊びますか？',BREAK_PROMPT,CLOSE_PROMPT,'惠子さん、こんにちは。今日もゆっくり楽しみましょうね。'
+ ];
+ for(const t of nameTexts)for(const v of voicePlan(t,{joinName:true}))if(v.key!=='惠子さん、')keys.add(v.key);
  return [...keys].filter(Boolean).sort();
 }

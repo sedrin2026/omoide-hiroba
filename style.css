@@ -109,3 +109,28 @@ body.games-screen .volume-bar button{min-height:40px}
 @keyframes answers-arrive{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:translateY(0)}}
 @media(prefers-reduced-motion:reduce){#home #answers:not([hidden]){animation:none}}
 @media(max-height:620px){#games:not([hidden]){gap:4px}#games .game-greeting{padding:4px 7px}#games .game-greeting .face{width:34px;height:34px}#games .tiles{gap:4px}#games #restartTalk,#games #closeApp{min-height:40px}}
+
+
+/* V20: always-visible game shortcut, including during all three conversation turns. */
+#home #finishTalk{order:10;min-height:43px;font-size:20px;line-height:1.2;margin:0;padding:6px}
+#home .greeting{gap:5px}
+#home .speech-frame{min-height:48px}
+@media(max-height:620px){
+ #home .greeting{gap:3px;padding:6px}
+ #home #finishTalk{min-height:40px;font-size:19px;padding:4px}
+ #home .companion .face{height:33px;width:33px}
+ #home #answers button{min-height:44px;padding:4px}
+ #home .talk-tools button{min-height:36px}
+ #home .speech-frame{min-height:44px}
+}
+@media(max-height:510px){
+ body.talk-screen header{padding:3px 10px 2px}
+ body.talk-screen .volume-bar{padding:0 10px 3px}
+ body.talk-screen .volume-bar button{min-height:35px}
+ #home .clock{padding:3px 7px}
+ #home .greeting{padding:5px;gap:3px}
+ #home .speech-frame{min-height:36px;padding:3px 6px}
+ #home .speech-frame>#speech{font-size:18px;line-height:1.4}
+ #home #answers button{min-height:40px;font-size:17px}
+ #home #finishTalk{min-height:39px}
+}

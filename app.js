@@ -61,7 +61,6 @@ function populateVoices(){
 function setSpokenText(text,follow=true){
  const speech=$('speech'),frame=$('speechFrame');
  if(speech.textContent!==text)speech.textContent=text;
- if(follow)revealQuestionFor(text);
  if(follow&&frame.scrollHeight>frame.clientHeight)frame.scrollTop=frame.scrollHeight-frame.clientHeight;
 }
 function ensureSpeechFrameVisible(){
@@ -119,7 +118,7 @@ function playPacked(text,plan,{token,dialogue,onDone}){
   const playing=a.play();
   startTimer=setTimeout(()=>{if(token===speechToken)finish(true)},6000);
   Promise.resolve(playing).then(()=>{
-   if(done||token!==speechToken)return;clearTimeout(startTimer);$('voiceStatus').hidden=true;
+   if(done||token!==speechToken)return;clearTimeout(startTimer);$('voiceStatus').hidden=true;if(dialogue&&text===openingText)openingVoiceStarted=true;
    if(dialogue){setSpokenText(text.slice(0,clip.start+1));typingTimer=setInterval(()=>{
     if(done||token!==speechToken)return;
     const frac=Number.isFinite(a.duration)&&a.duration>0?Math.min(1,a.currentTime/a.duration):0;
@@ -148,7 +147,7 @@ function speak(text,{force=false,dialogue=false,onDone=null}={}){
  function fail(){if(token!==speechToken||finished)return;finish({silent:true});$('voiceStatus').hidden=false;$('voiceStatus').textContent='音声を聞くには「もう一度聞く」を押してください。'}
  msg.onstart=()=>{
   if(token!==speechToken||finished)return;
-  started=true;clearTimeout(startTimer);$('voiceStatus').hidden=true;
+  started=true;clearTimeout(startTimer);$('voiceStatus').hidden=true;if(dialogue&&text===openingText)openingVoiceStarted=true;
   if(!dialogue)return;
   paintDialogue(text,false);reveal(1);lastTick=performance.now();
   // Some Android voices do not send word-boundary events. In that case use a gentle estimated pace.
@@ -169,7 +168,7 @@ function speak(text,{force=false,dialogue=false,onDone=null}={}){
 function say(text,onDone=null){speak(text,{dialogue:true,onDone})}
 function feedback(text){speak(text)}
 if('speechSynthesis' in window){speechSynthesis.addEventListener('voiceschanged',populateVoices);populateVoices()}
-$('speak').onclick=()=>{++talkToken;const text=dialogueText||$('speech').textContent;if(!talkFinished&&talkQuestions[talkStep]&&text.endsWith(talkQuestions[talkStep].text))askTurn(text,{force:true});else speak(text,{force:true,dialogue:true,onDone:talkFinished?advanceToGames:null})};
+$('speak').onclick=()=>{++talkToken;const q=talkQuestions[talkStep];if(!talkFinished&&q){openingAnnounced=true;askTurn(!openingVoiceStarted&&openingText&&dialogueText===openingText?openingText:q.text,{force:true})}else if(talkFinished)speak(dialogueText||$('speech').textContent,{force:true,dialogue:true,onDone:advanceToGames})};
 function weatherKey(){return dayKey()+'|'+WEATHER_LOCATION.lat+','+WEATHER_LOCATION.lon}
 let weatherData=get('weatherData',null),weatherPending=null;
 function weatherToday(){return prefs.weather&&weatherData?.key===weatherKey()?weatherData:null}
@@ -193,19 +192,35 @@ async function fetchWeather(){
 let visit=get('visit',{day:'',n:0}),talkToken=0,talkStep=0,talkFinished=false,talkQuestions=[];
 const GAME_PROMPT='惠子さん、それでは今日は何をして遊びますか？';
 function nextVisit(){const key=dayKey();visit={day:key,n:visit.day===key?visit.n+1:1};put('visit',visit);return visit.n-1}
-function makeQuestions(index,d){
- const seed=dayNumber(d)+index,p=phase(d),meal=p==='morning'?'朝ごはん':p==='afternoon'?'お昼ごはん':'晩ごはん';
+let openingAnnounced=false,openingText="",openingVoiceStarted=false;
+let recentTopics=get('talk-recent-v20',[]);
+if(!Array.isArray(recentTopics))recentTopics=[];
+function chooseTopic(pool){
+ // Unseen first; otherwise use the least-recently selected topic. Random among equally fresh topics.
+ const seen=q=>recentTopics.lastIndexOf(q.text);
+ const oldest=Math.min(...pool.map(seen));
+ const q=pick(pool.filter(q=>seen(q)===oldest));
+ recentTopics=recentTopics.filter(t=>t!==q.text).concat(q.text).slice(-100);
+ put('talk-recent-v20',recentTopics);
+ return q;
+}
+function makeQuestions(index,d,opening=false){
+ const p=phase(d),meal=p==='morning'?'朝ごはん':p==='afternoon'?'お昼ごはん':'晩ごはん';
  const mealQ={kind:'meal',text:'ところで、'+meal+'は食べましたか？',options:[['yes','はい'],['no','いいえ']]};
  const topics=TIME_TOPICS[p].filter(q=>q.kind!=='meal'&&(prefs.med||!q.medical));
- const count=[2,3,4][((seed%3)+3)%3];
- const social=FRIENDLY_TOPICS.filter(q=>q.options.length===count);
- const chosen=social[Math.floor(seed/3)%social.length]||pick(social);
- return shuffle([mealQ,pick(topics),chosen]);
+ if(opening){
+  const daily=chooseTopic(topics),social=chooseTopic(FRIENDLY_TOPICS);
+  recentTopics=recentTopics.filter(t=>t!==mealQ.text).concat(mealQ.text).slice(-100);put('talk-recent-v20',recentTopics);
+  return shuffle([mealQ,daily,social]);
+ }
+ const pool=[...FRIENDLY_TOPICS,...topics,mealQ],chosen=[];
+ while(chosen.length<3)chosen.push(chooseTopic(pool.filter(q=>!chosen.includes(q))));
+ return chosen;
 }
-function nextReply(kind,key){
- const pool=RESPONSES[kind][key],storageKey='last-reply-'+kind+'-'+key,last=get(storageKey,-1);
+function nextReply(kind,key,alternatives=null){
+ const pool=alternatives||RESPONSES[kind][key],storageKey='last-reply-'+kind+'-'+key,last=get(storageKey,-1);
  const available=pool.map((_,i)=>i).filter(i=>i!==last);
- const index=pick(available);put(storageKey,index);return pool[index];
+ const index=pick(available.length?available:[0]);put(storageKey,index);return pool[index];
 }
 function hideAnswers(){
  questionGate=null;const box=$('answers');box.hidden=true;box.replaceChildren();
@@ -214,14 +229,14 @@ function hideAnswers(){
 function revealQuestionFor(text){
  const g=questionGate;
  if(!g||current!=='home'||talkFinished||g.step!==talkStep||g.token!==talkToken)return;
- if(text.length>g.start&&g.text.startsWith(text)){
+ if(text===g.text&&$('speech').textContent===text){
   questionGate=null;showAnswers();
   requestAnimationFrame(()=>{const f=$('speechFrame');if(f.scrollHeight>f.clientHeight)f.scrollTop=f.scrollHeight-f.clientHeight});
  }
 }
 function askTurn(text,{force=false}={}){
  hideAnswers();const q=talkQuestions[talkStep],token=talkToken,step=talkStep;
- questionGate={text,start:text.lastIndexOf(q.text),step,token};
+ questionGate={text,step,token};
  speak(text,{force,dialogue:true,onDone:()=>{if(token===talkToken&&step===talkStep&&current==='home')revealQuestionFor(text)}});
 }
 function showAnswers(){
@@ -232,29 +247,29 @@ function showAnswers(){
 function answer(q,key){
  if(current!=='home'||talkFinished||$('answers').hidden||talkQuestions[talkStep]!==q)return;
  ++talkToken;
- const baseReply=(q.kind==='meal'||q.kind==='med')?nextReply(q.kind,key):pick(q.replies[key]);
+ const baseReply=(q.kind==='meal'||q.kind==='med')?nextReply(q.kind,key):nextReply(q.kind,key,q.replies[key]);
  const reply=(talkStep===1?'惠子さん、':'')+baseReply;
  talkStep++;
  if(talkStep<talkQuestions.length){
   askTurn(reply+'\n'+talkQuestions[talkStep].text);
  }else{
-  talkFinished=true;questionGate=null;$('answers').hidden=true;$('answers').replaceChildren();$('talkProgress').textContent='おしゃべり完了';$('finishTalk').hidden=false;
+  talkFinished=true;questionGate=null;$('answers').hidden=true;$('answers').replaceChildren();$('talkProgress').textContent='おしゃべり完了';
   say(reply+' お話ししてくれてありがとう。',advanceToGames);
  }
 }
 function advanceToGames(){if(current==='home'&&talkFinished)go('games')}
 async function greet({fresh=false}={}){
- const token=++talkToken,idx=fresh?nextVisit():Math.max(0,visit.n-1),d=new Date(),g=GREETINGS[phase(d)][((dayNumber(d)%30)+30)%30];
- talkQuestions=makeQuestions(idx,d);talkStep=0;talkFinished=false;$('finishTalk').hidden=true;
- const opening=g.match(/^.*?[。！？]/)?.[0]||g;
- const daily=g.slice(opening.length);
- const make=()=>[opening,INTRO,daily?'惠子さん、'+daily:'',spokenDate(d),weatherSentence(),talkQuestions[0].text].filter(Boolean).join('\n');
- stopSpeech();hideAnswers();paintDialogue(make(),false);
+ const token=++talkToken,idx=fresh?nextVisit():Math.max(0,visit.n-1),d=new Date(),isOpening=!openingAnnounced;
+ const g=GREETINGS[phase(d)][((dayNumber(d)%30)+30)%30];
+ talkQuestions=makeQuestions(idx,d,isOpening);talkStep=0;talkFinished=false;
+ const opening=g.match(/^.*?[。！？]/)?.[0]||g,daily=g.slice(opening.length);
+ const make=()=>isOpening?[opening,INTRO,daily?'惠子さん、'+daily:'',spokenDate(d),weatherSentence(),talkQuestions[0].text].filter(Boolean).join('\n'):talkQuestions[0].text;
+ stopSpeech();hideAnswers();const preview=make();if(isOpening){openingText=preview;openingVoiceStarted=false}paintDialogue(preview,false);
  await Promise.all([fetchWeather(),packedReady]);
  if(token!==talkToken||current!=='home')return;
- askTurn(make());
+ const text=make();if(isOpening){openingText=text;openingVoiceStarted=false}openingAnnounced=true;askTurn(text);
 }
-$('finishTalk').onclick=advanceToGames;
+$('finishTalk').onclick=()=>{if(current==='home')go('games')};
 let current='home',prefsReturn='home';
 function setTalkLayout(){
  if(!document.body)return;
@@ -274,7 +289,7 @@ function go(id,{historyEntry=true}={}){
  $('backHome').textContent=id==='prefs'?'戻る':'遊びを選ぶ画面に戻る';
  if(historyEntry&&history.state?.screen!==id)history.pushState({screen:id},'');
  if(id==='games'&&previous!==id)feedback(GAME_PROMPT);
- if(id==='home'&&previous==='prefs'&&!talkFinished&&talkQuestions[talkStep]&&$('answers').hidden){const q=talkQuestions[talkStep];askTurn(dialogueText.endsWith(q.text)?dialogueText:q.text)}
+ if(id==='home'&&previous==='prefs'&&!talkFinished&&talkQuestions[talkStep]&&$('answers').hidden){if(!openingAnnounced)greet({fresh:true});else askTurn(talkQuestions[talkStep].text)}
  if(id==='brain'){if(!$('brainPanel').children.length)makeCalc();else resumeCalc();}
  if(id==='closed')pauseBgm();else startBgm();
  if(id==='quiz'&&!quizCurrent)showQuiz();
@@ -287,7 +302,7 @@ history.replaceState({screen:'home'},'');window.addEventListener('popstate',e=>g
 $('settings').onclick=()=>go('prefs');$('backHome').onclick=()=>go(current==='prefs'?prefsReturn:'games');
 $('restartTalk').onclick=()=>{go('home');greet({fresh:true})};
 $('closeApp').onclick=()=>{go('closed');$('breakNotice').hidden=true;stopSpeech();try{window.close()}catch{}};
-$('reopen').onclick=()=>{go('home');greet({fresh:true})};
+$('reopen').onclick=()=>{openingAnnounced=false;openingText='';openingVoiceStarted=false;go('home');greet({fresh:true})};
 document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>go(b.dataset.go));
 $('weatherEnabled').checked=prefs.weather;$('weatherEnabled').onchange=()=>{prefs.weather=$('weatherEnabled').checked;savePrefs();renderWeather();if(prefs.weather)fetchWeather()};
 $('bgmEnabled').checked=prefs.bgm;
@@ -413,7 +428,16 @@ function tickBreak(){
 }
 $('dismissBreak').onclick=()=>{$('breakNotice').hidden=true;breakPending=false};
 setInterval(tickBreak,5000);
-let hiddenAt=0;document.addEventListener('visibilitychange',()=>{activeTick=Date.now();if(document.hidden){hiddenAt=Date.now();++talkToken;questionGate=null;stopSpeech();pauseCalc();pauseBgm()}else{startBgm();resumeCalc();if(current==='home'&&!talkFinished&&talkQuestions[talkStep]&&$('answers').hidden&&Date.now()-hiddenAt<=5000){const q=talkQuestions[talkStep];askTurn(dialogueText.endsWith(q.text)?dialogueText:q.text)}}if(!document.hidden&&(current==='home'||current==='games'||current==='closed')&&Date.now()-hiddenAt>5000){if(current!=='home')go('home');showClock();greet({fresh:true})}});
+document.addEventListener('visibilitychange',()=>{
+ activeTick=Date.now();
+ if(document.hidden){++talkToken;questionGate=null;stopSpeech();pauseCalc();pauseBgm();return}
+ startBgm();resumeCalc();showClock();fetchWeather();
+ if(current==='closed'){$('reopen').onclick();return}
+ // Returning from another app is not a fresh launch. Continue the unfinished question only.
+ if(current==='home'&&!talkFinished&&talkQuestions[talkStep]&&$('answers').hidden){
+  if(!openingAnnounced)greet({fresh:true});else askTurn(talkQuestions[talkStep].text);
+ }
+});
 document.addEventListener('click',startBgm);setTalkLayout();startBgm();updateVolume();showClock();setInterval(showClock,15000);
 const albumParam=new URL(location.href).searchParams.get('album');
 if(albumParam){history.replaceState({screen:'home'},'',location.pathname);go('photos');$('albumStatus').textContent=albumParam==='shared'?'共有した写真を追加しました。':albumParam==='empty'?'共有した写真を受信できませんでした。写真を保存して追加してください。':''}

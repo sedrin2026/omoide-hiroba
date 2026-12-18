@@ -141,3 +141,35 @@ body.games-screen .volume-bar button{min-height:40px}
 .board .cell.corrected{background:#ffdfb6;color:#663300}
 #brain .difficulty{margin-bottom:8px}
 #brain .feedback:empty{display:none}
+
+/* V27: one feedback caption above the fixed navigation, including short screens. */
+.game-caption{position:fixed;z-index:6;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom,0px));width:min(calc(100% - 24px),610px);max-height:40vh;overflow-y:auto;overflow-wrap:anywhere;white-space:pre-wrap;min-height:64px;padding:14px 16px;background:#fffef6;border:3px solid #3a8059;border-radius:16px;box-shadow:0 5px 20px #302b2440;color:#173d2a;font-size:clamp(20px,5.5vw,25px);font-weight:750;line-height:1.5}
+.game-caption[hidden]{display:none}
+.caption-anchor{visibility:hidden;scroll-margin-bottom:110px}
+#brainPanel .number{font-size:clamp(27px,7.2vw,40px);overflow-wrap:anywhere}
+@media(max-height:480px){.game-caption{max-height:36vh;font-size:19px;padding:9px 12px;min-height:46px}}
+/* V27: dark Nankuro screen, square cells touching on every side, white shared grid lines. */
+body.cross-screen{background:#000}
+#cross{color:#fff;background:#000}
+#cross .difficulty-option,#cross .kana-editor{color:#302b24}
+#cross .board{gap:0;grid-auto-rows:minmax(0,1fr);background:#000;padding:0;border:2px solid #fff;border-radius:0;overflow:hidden;aspect-ratio:1}
+#cross .board .cell,#cross .board .black{box-sizing:border-box;min-width:0;min-height:0;width:100%;height:100%;aspect-ratio:1;border-radius:0;margin:0;border:0;border-right:1px solid #fff;border-bottom:1px solid #fff}
+#cross .board .cell{background:#202020;color:#fff;font-weight:750;padding:7px 0 0}
+#cross .board .cell small{font-size:clamp(10px,3.2vw,14px);top:3px;left:3px;color:inherit}
+#cross .board .black{background:#000}
+#cross .board .cell.given{background:#234a62;color:#fff}
+#cross .board .cell.selected,#cross .board .cell.clue-start{background:#ffe39a;color:#161616;outline:0;box-shadow:inset 0 0 0 2px #ffa52b}
+#cross .board .cell.corrected{background:#ffd1a0;color:#4b2000}
+#crossStatus{color:#d3f2df}
+#cross .clue-button{background:#fff;color:#211e1a}
+
+/* V28: full-word volume controls with stable width, preserving the current volume. */
+.volume-bar{grid-template-columns:minmax(0,1fr) minmax(70px,auto) 64px minmax(70px,auto);gap:6px}
+.volume-bar button{font-size:clamp(16px,4.6vw,20px);white-space:nowrap;padding:3px 7px}
+#volumeValue{white-space:nowrap}
+#brain #memoryMode{font-size:clamp(16px,4.7vw,20px);white-space:nowrap}
+@media(max-width:350px){.volume-bar{grid-template-columns:minmax(0,1fr) 70px 50px 70px;gap:4px;padding-left:7px;padding-right:7px}.volume-label,#volumeValue{font-size:16px}.volume-bar button{padding:2px 3px;font-size:16px}}
+
+/* V29: reuse the Einstein artwork, framing only the face within the former flower's space. */
+.brand-einstein{display:inline-block;position:relative;width:1.12em;height:1.12em;overflow:hidden;border-radius:50%;vertical-align:-.18em;margin-right:.20em;flex:none;background:#fff}
+.brand-einstein img{position:absolute;display:block;width:150%;height:150%;max-width:none;left:-25%;top:-50%;object-fit:cover}

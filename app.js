@@ -85,7 +85,7 @@ function populateVoices(){
 function setSpokenText(text,follow=true){
  const speech=$('speech'),frame=$('speechFrame');
  if(speech.textContent!==text)speech.textContent=text;
- if(follow&&frame.scrollHeight>frame.clientHeight)frame.scrollTop=frame.scrollHeight-frame.clientHeight;
+ if(follow&&frame.scrollHeight>frame.clientHeight){const target=frame.scrollHeight-frame.clientHeight;const diff=target-frame.scrollTop;if(diff>0)frame.scrollTop+=Math.max(1,Math.ceil(diff*.32));}
 }
 function ensureSpeechFrameVisible(){
  if(document.body?.classList.contains('talk-screen'))return;
@@ -128,18 +128,19 @@ function pronunciation(text){
  }
  return {text:spoken,map};
 }
-function playPacked(text,plan,{token,dialogue,onDone,force=false}){
+function playPacked(text,plan,{token,dialogue,onDone,caption=null,force=false}){
  speechActive=true;voicePriority=force||text===openingText;
  pumpBgm();startBgm();
  if(!packedAudio)packedAudio=new Audio();
- let a=packedAudio,index=0,done=false,serial=0,retries=0;
+ let a=packedAudio,index=0,done=false,serial=0,retries=0,revealed=0;
+ const reveal=t=>{if(t.length<revealed)return;revealed=t.length;if(dialogue)setSpokenText(t);if(caption)caption(t)};
  const active=id=>!done&&token===speechToken&&id===serial;
  const finish=(failed=false)=>{
   if(done||token!==speechToken)return;done=true;speechActive=false;voicePriority=false;clearSpeechTimers();a.onended=a.onerror=null;
-  if(dialogue)setSpokenText(text);
+  reveal(text);
   if(failed){packedNeedsReset=true;a.pause();$('voiceStatus').hidden=false;$('voiceStatus').textContent='音声が止まりました。「もう一度聞く」で再試行してください。'}
   pumpBgm();startBgm();
-  if(onDone)startTimer=setTimeout(()=>{if(token===speechToken)onDone()},failed?Math.max(2500,Math.min(6500,text.length*100)):350);
+  if(onDone)startTimer=setTimeout(()=>{if(token===speechToken)onDone()},failed?Math.max(2500,Math.min(6500,text.length*100)):caption?1200:350);
  };
  if(dialogue)paintDialogue(text,false);
  function next(){
@@ -160,7 +161,7 @@ function playPacked(text,plan,{token,dialogue,onDone,force=false}){
    }
    finish(true);
   }
-  a.onended=()=>{if(!active(id))return;if(dialogue)setSpokenText(text.slice(0,clip.end));index++;next()};
+  a.onended=()=>{if(!active(id))return;reveal(text.slice(0,clip.end));index++;next()};
   a.onerror=()=>fail(a.error);
   try{
    a.src=new URL(packedManifest.clips[clip.key],document.baseURI).href;
@@ -170,28 +171,36 @@ function playPacked(text,plan,{token,dialogue,onDone,force=false}){
    Promise.resolve(playing).then(()=>{
     if(!active(id))return;clearTimeout(startTimer);$('voiceStatus').hidden=true;
     if(dialogue&&text===openingText)openingVoiceStarted=true;
-    if(dialogue)setSpokenText(text.slice(0,clip.start+1));
+    reveal(text.slice(0,clip.start));
     lastProgress=Date.now();
+    let shown=clip.start;
     typingTimer=setInterval(()=>{
      if(!active(id))return;
      if(a.currentTime>lastTime){lastTime=a.currentTime;lastProgress=Date.now()}
      else if(Date.now()-lastProgress>6000&&!document.hidden){fail();return}
-     if(dialogue){const frac=Number.isFinite(a.duration)&&a.duration>0?Math.min(1,a.currentTime/a.duration):0;
-      setSpokenText(text.slice(0,Math.min(clip.end,clip.start+Math.max(1,Math.floor((clip.end-clip.start)*frac)))))}
-    },100)
+     if(dialogue||caption){
+      const tail=/[。！？]$/.test(clip.key)?.5:/、$/.test(clip.key)?.35:.035;
+      const duration=Math.max(.1,a.duration-tail-.06);
+      const clock=a.currentTime+(a.paused?0:Math.min(.12,(Date.now()-lastProgress)/1000)*a.playbackRate);
+      const frac=Number.isFinite(duration)?Math.max(0,Math.min(1,(clock-.06)/duration)):0;
+      shown=Math.max(shown,Math.min(clip.end,clip.start+Math.floor((clip.end-clip.start)*frac)));
+      reveal(text.slice(0,shown));
+     }
+    },30)
    }).catch(fail);
   }catch(e){fail(e)}
  }
  next();
 }
-function speak(text,{force=false,dialogue=false,onDone=null}={}){
+function speak(text,{force=false,dialogue=false,onDone=null,caption=null}={}){
  stopSpeech();const token=speechToken;
+ if(caption)caption('');
  if(dialogue)paintDialogue(text);
- const finishSilently=()=>{speechActive=false;voicePriority=false;pumpBgm();startBgm();if(dialogue)setSpokenText(text);if(onDone)startTimer=setTimeout(()=>{if(token===speechToken)onDone()},Math.max(2500,Math.min(6500,text.length*100)))};
+ const finishSilently=()=>{speechActive=false;voicePriority=false;pumpBgm();startBgm();if(dialogue)setSpokenText(text);if(caption)caption(text);if(onDone)startTimer=setTimeout(()=>{if(token===speechToken)onDone()},Math.max(2500,Math.min(6500,text.length*100)))};
  if((!prefs.speech&&!force)||appVolume()===0){finishSilently();return;}
  const joined=voicePlan(text,{joinName:true});
  const plan=packedManifest&&joined.every(v=>packedManifest.clips[v.key])?joined:voicePlan(text);
- if(packedManifest&&plan.length&&plan.every(v=>packedManifest.clips[v.key])){try{playPacked(text,plan,{token,dialogue,onDone,force})}catch{resetPackedPlayer();finishSilently()}return}
+ if(packedManifest&&plan.length&&plan.every(v=>packedManifest.clips[v.key])){try{playPacked(text,plan,{token,dialogue,onDone,caption,force})}catch{resetPackedPlayer();finishSilently()}return}
  if(!('speechSynthesis' in window)){$('voiceStatus').hidden=false;$('voiceStatus').textContent='この端末は音声読み上げに対応していません。';finishSilently();return}
  const list=voices(),voice=list.find(v=>v.voiceURI===prefs.voice)||list[0];
  if(!voice){$('voiceStatus').hidden=false;$('voiceStatus').textContent='収録音声を読み込めませんでした。「もう一度聞く」で再試行してください。';finishSilently();return}
@@ -199,14 +208,14 @@ function speak(text,{force=false,dialogue=false,onDone=null}={}){
  const voiced=pronunciation(text);
  const msg=new SpeechSynthesisUtterance(voiced.text);msg.voice=voice;msg.lang='ja-JP';msg.rate=prefs.speed;msg.volume=appVolume();
  let started=false,shown=0,lastBoundary=0,lastTick=0,finished=false;
- function reveal(count){if(!dialogue||token!==speechToken)return;shown=Math.min(text.length,Math.max(shown,count));setSpokenText(text.slice(0,shown))}
- function finish({silent=false}={}){if(token!==speechToken||finished)return;finished=true;speechActive=false;voicePriority=false;clearSpeechTimers();pumpBgm();startBgm();if(dialogue)setSpokenText(text);if(onDone){if(silent)finishSilently();else startTimer=setTimeout(()=>{if(token===speechToken)onDone()},350)}}
+ function reveal(count){if((!dialogue&&!caption)||token!==speechToken)return;shown=Math.min(text.length,Math.max(shown,count));if(dialogue)setSpokenText(text.slice(0,shown));if(caption)caption(text.slice(0,shown))}
+ function finish({silent=false}={}){if(token!==speechToken||finished)return;finished=true;speechActive=false;voicePriority=false;clearSpeechTimers();pumpBgm();startBgm();if(dialogue)setSpokenText(text);if(caption)caption(text);if(onDone){if(silent)finishSilently();else startTimer=setTimeout(()=>{if(token===speechToken)onDone()},caption?1200:350)}}
  function fail(){if(token!==speechToken||finished)return;finish({silent:true});$('voiceStatus').hidden=false;$('voiceStatus').textContent='音声を聞くには「もう一度聞く」を押してください。'}
  msg.onstart=()=>{
   if(token!==speechToken||finished)return;
   started=true;clearTimeout(startTimer);$('voiceStatus').hidden=true;if(dialogue&&text===openingText)openingVoiceStarted=true;
-  if(!dialogue)return;
-  paintDialogue(text,false);reveal(1);lastTick=performance.now();
+  if(!dialogue&&!caption)return;
+  if(dialogue)paintDialogue(text,false);reveal(1);lastTick=performance.now();
   // Some Android voices do not send word-boundary events. In that case use a gentle estimated pace.
   const step=Math.round(1000/(5.5*prefs.speed));
   typingTimer=setInterval(()=>{
@@ -216,7 +225,7 @@ function speak(text,{force=false,dialogue=false,onDone=null}={}){
    else lastTick=now;
   },45);
  };
- msg.onboundary=e=>{if(!started||finished||token!==speechToken||!dialogue)return;lastBoundary=performance.now();lastTick=lastBoundary;reveal(voiced.map[Math.min(voiced.text.length,Math.max(0,e.charIndex+Math.max(1,e.charLength||1)))])};
+ msg.onboundary=e=>{if(!started||finished||token!==speechToken||(!dialogue&&!caption))return;lastBoundary=performance.now();lastTick=lastBoundary;reveal(voiced.map[Math.min(voiced.text.length,Math.max(0,e.charIndex+Math.max(1,e.charLength||1)))])};
  msg.onend=()=>finish();
  msg.onerror=e=>{if(e.error==='canceled'||e.error==='interrupted'){finish({silent:true});return}fail()};
  startTimer=setTimeout(()=>{if(!started&&token===speechToken){fail();speechSynthesis.cancel()}},3000);
@@ -276,7 +285,7 @@ function chooseTopic(pool){
  put('talk-recent-v20',recentTopics);sessionTopics.add(q.text);
  return q;
 }
-const LATE_FRIENDLY_KINDS=new Set(['mood','photo','pace','season','music_memory','weather_feel','memory','season_pick','landscape','flower_pick','favorite_color','animals','showa','scenery_pick','talk_more']);
+const LATE_FRIENDLY_KINDS=new Set(['mood','photo','pace','season','music_memory','weather_feel','memory','season_pick','landscape','flower_pick','favorite_color','animals','showa','scenery_pick','talk_more','introFood']);
 function makeQuestions(index,d,opening=false){
  const p=phase(d);
  if(p==='late'){
@@ -298,6 +307,7 @@ function refreshTalkPhase(d=new Date()){
  const now=phase(d);
  if(talkPhase===null||talkPhase===now||talkFinished||talkStep>=talkQuestions.length)return false;
  talkPhase=now;
+ if(talkQuestions[talkStep]===INTRO_TOPIC){talkQuestions=talkQuestions.slice(0,talkStep+1).concat(makeQuestions(0,d,false).filter(q=>q!==INTRO_TOPIC).slice(0,talkQuestions.length-talkStep-1));return false}
  talkQuestions=talkQuestions.slice(0,talkStep).concat(makeQuestions(0,d,false).slice(0,talkQuestions.length-talkStep));
  return true;
 }
@@ -317,7 +327,7 @@ function hideAnswers(){
 }
 function revealQuestionFor(text){
  const g=questionGate;
- if(!g||current!=='home'||talkFinished||g.step!==talkStep||g.token!==talkToken)return;
+ if(!g||current!=='home'||talkFinished||g.step!==talkStep||g.token!==talkToken||g.question!==talkQuestions[talkStep])return;
  if(text===g.text&&$('speech').textContent===text){
   questionGate=null;showAnswers();
   requestAnimationFrame(()=>{const f=$('speechFrame');if(f.scrollHeight>f.clientHeight)f.scrollTop=f.scrollHeight-f.clientHeight});
@@ -325,7 +335,7 @@ function revealQuestionFor(text){
 }
 function askTurn(text,{force=false}={}){
  hideAnswers();const q=talkQuestions[talkStep],token=talkToken,step=talkStep;
- questionGate={text,step,token};
+ questionGate={text,step,token,question:q};
  speak(text,{force,dialogue:true,onDone:()=>{if(token===talkToken&&step===talkStep&&current==='home')revealQuestionFor(text)}});
 }
 function showAnswers(){
@@ -349,9 +359,9 @@ function answer(q,key){
 }
 function advanceToGames(){if(current==='home'&&talkFinished)go('games')}
 async function greet({fresh=false}={}){
- if(typeof DATA_VERSION==='undefined'||DATA_VERSION!==26){paintDialogue('アプリを更新しています。少し待ってから開き直してください。');return}
- const token=++talkToken,idx=fresh?nextVisit():Math.max(0,visit.n-1),isOpening=!openingAnnounced,first=isOpening&&!introShown;let d=new Date();
- const buildQuestions=()=>{let qs=makeQuestions(idx,d,isOpening);if(first){qs=[INTRO_TOPIC,...qs.filter(q=>q.text!==INTRO_TOPIC.text).slice(0,2)];sessionTopics.add(INTRO_TOPIC.text)}return qs};
+ if(typeof DATA_VERSION==='undefined'||DATA_VERSION!==29){paintDialogue('アプリを更新しています。少し待ってから開き直してください。');return}
+ const token=++talkToken,idx=fresh?nextVisit():Math.max(0,visit.n-1),isOpening=!openingAnnounced,first=isOpening&&!introShown,foodFirst=isOpening&&!get("food-v27-shown",false);let d=new Date();
+ const buildQuestions=()=>{let qs=makeQuestions(idx,d,isOpening);if(first||foodFirst){qs=[INTRO_TOPIC,...qs.filter(q=>q.text!==INTRO_TOPIC.text).slice(0,2)];sessionTopics.add(INTRO_TOPIC.text)}return qs};
  talkPhase=phase(d);talkQuestions=buildQuestions();talkStep=0;talkFinished=false;
  const make=()=>{const g=(GREETINGS[phase(d)]||GREETINGS.evening)[((dayNumber(d)%30)+30)%30],opening=g.match(/^.*?[。！？]/)?.[0]||g;
  return isOpening?[opening,first?INTRO:'ダヴィンチです。',spokenDate(d,first),weatherSentence(first),first?INTRO_BIO:'',talkQuestions[0].text].filter(Boolean).join('\n'):talkQuestions[0].text};
@@ -361,6 +371,7 @@ async function greet({fresh=false}={}){
  d=new Date();if(talkPhase!==phase(d)){talkPhase=phase(d);talkQuestions=buildQuestions()}
  const text=make();if(isOpening){openingText=text;openingVoiceStarted=false}openingAnnounced=true;
  if(first){introShown=true;put('intro-v26-shown',true)}
+ if(first||foodFirst)put('food-v27-shown',true);
  askTurn(text);
 }
 $('finishTalk').onclick=()=>{if(current==='home')go('games')};
@@ -369,6 +380,7 @@ function setTalkLayout(){
  if(!document.body)return;
  document.body.classList.toggle('talk-screen',current==='home');
  document.body.classList.toggle('games-screen',current==='games');
+ document.body.classList.toggle('cross-screen',current==='cross');
  const h=window.innerHeight||0,bar=document.querySelector('.topbar')?.getBoundingClientRect().height||96;
  if(h&&document.documentElement){document.documentElement.style.setProperty('--talk-room',Math.max(320,h-bar-8)+'px');document.documentElement.style.setProperty('--games-room',Math.max(320,h-bar-8)+'px')}
 }
@@ -377,7 +389,7 @@ window.addEventListener('resize',setTalkLayout);
 function go(id,{historyEntry=true}={}){
  const element=document.getElementById(id);if(!element?.classList.contains('screen'))return;
  const previous=current;
- if(id!==previous){++talkToken;questionGate=null;stopSpeech();if(previous==='brain')pauseCalc();if(previous==='cross')closeKanaEditor()}
+ if(id!==previous){hideGameCaption();++talkToken;questionGate=null;stopSpeech();if(previous==='brain')pauseCalc();if(previous==='cross')closeKanaEditor()}
  if(id==='prefs'&&previous!=='prefs')prefsReturn=previous;
  current=id;setTalkLayout();document.querySelectorAll('.screen').forEach(s=>s.hidden=s.id!==id);$('footer').hidden=id==='home'||id==='games'||id==='closed';window.scrollTo(0,0);
  $('backHome').textContent=id==='prefs'?'戻る':'遊びを選ぶ画面に戻る';
@@ -396,7 +408,13 @@ function go(id,{historyEntry=true}={}){
 history.replaceState({screen:'home'},'');window.addEventListener('popstate',e=>go(e.state?.screen||'home',{historyEntry:false}));
 $('settings').onclick=()=>go('prefs');$('backHome').onclick=()=>go(current==='prefs'?prefsReturn:'games');
 $('restartTalk').onclick=()=>{go('home');greet({fresh:true})};
-$('closeApp').onclick=()=>{go('closed');$('breakNotice').hidden=true;stopSpeech();resetPackedPlayer();try{window.close()}catch{}};
+// Try to close synchronously inside the user's click. Installed web apps may reject window.close().
+$('closeApp').onclick=()=>{
+ go('closed');$('breakNotice').hidden=true;stopSpeech();resetPackedPlayer();pauseBgm();
+ try{window.close()}catch{}
+ // When the browser refuses, read the same instructions visible on the closing screen.
+ if(!window.closed&&!document.hidden&&current==='closed')speak(CLOSE_PROMPT);
+};
 $('reopen').onclick=()=>{stopSpeech();resetPackedPlayer();openingAnnounced=false;openingText='';openingVoiceStarted=false;sessionTopics.clear();sessionReplies.clear();go('home');greet({fresh:true})};
 document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>go(b.dataset.go));
 $('weatherEnabled').checked=prefs.weather;$('weatherEnabled').onchange=()=>{prefs.weather=$('weatherEnabled').checked;savePrefs();renderWeather();if(prefs.weather)fetchWeather()};
@@ -415,12 +433,24 @@ function shuffle(a){let r=[...a];for(let i=r.length-1;i>0;i--){let j=Math.floor(
 const gameResults=new Map();
 let lastGameReply={yes:null,no:null},gameReplyDeck={yes:[],no:[]};
 function randomGameReply(ok){const k=ok?'yes':'no',pool=ok?CORRECT_REPLIES:WRONG_REPLIES;if(!gameReplyDeck[k].length){gameReplyDeck[k]=shuffle(pool);if(gameReplyDeck[k][gameReplyDeck[k].length-1]===lastGameReply[k]&&gameReplyDeck[k].length>1){const a=gameReplyDeck[k];[a[0],a[a.length-1]]=[a[a.length-1],a[0]]}}return lastGameReply[k]=gameReplyDeck[k].pop()}
-function scrollFeedback(result){requestAnimationFrame(()=>result.scrollIntoView({block:'nearest',behavior:'smooth'}))}
-function cancelGameFeedback(screen){if(gameResults.has(screen)){gameResults.delete(screen);if(current===screen)stopSpeech()}}
-function resumeGameFeedback(){const r=gameResults.get(current);if(!r||document.hidden)return;const screen=current;
- speak(r.text,{onDone:()=>{if(current!==screen||document.hidden||gameResults.get(screen)!==r)return;gameResults.delete(screen);r.next()}});
+let activeGameCaption=null;
+function hideGameCaption(){
+ const panel=$('gameCaption');
+ if(activeGameCaption){activeGameCaption.classList.remove('caption-anchor');activeGameCaption.removeAttribute('aria-hidden')}
+ activeGameCaption=null;panel.hidden=true;panel.textContent='';
 }
-function gameFeedback(screen,result,text,next){result.textContent=text;gameResults.set(screen,{text,next});scrollFeedback(result);if(current===screen)resumeGameFeedback()}
+function scrollFeedback(result){
+ requestAnimationFrame(()=>result.scrollIntoView({block:'end',behavior:'smooth'}));
+}
+function cancelGameFeedback(screen){if(gameResults.has(screen)){gameResults.delete(screen);if(current===screen){hideGameCaption();stopSpeech()}}}
+function resumeGameFeedback(){const r=gameResults.get(current);if(!r||document.hidden)return;const screen=current;
+ hideGameCaption();const panel=$('gameCaption');activeGameCaption=r.result;
+ r.result.classList.add('caption-anchor');r.result.setAttribute('aria-hidden','true');
+ panel.hidden=false;panel.setAttribute('aria-label',r.text);panel.textContent='';scrollFeedback(r.result);
+ speak(r.text,{caption:text=>{if(gameResults.get(screen)!==r||current!==screen)return;if(panel.textContent!==text)panel.textContent=text;panel.scrollTop=panel.scrollHeight;},
+ onDone:()=>{if(current!==screen||document.hidden||gameResults.get(screen)!==r)return;hideGameCaption();gameResults.delete(screen);r.next()}});
+}
+function gameFeedback(screen,result,text,next){result.textContent=text;gameResults.set(screen,{text,next,result});if(current===screen)resumeGameFeedback()}
 function renderQuestion(q,{screen,question,options,result,record,next}){
  $(question).textContent=q[0];$(result).textContent='';const box=$(options);box.replaceChildren();let answered=false;
  const order=shuffle(q[1].map((opt,i)=>({opt,i})));
@@ -472,12 +502,18 @@ function renderBrain(question,answer,choices,next,{timed=false}={}){
  box.append(status)
 }
 function makeCalc(){cancelGameFeedback('brain');brainMode='calc';++brainRound;
- let a,b,op,answer;const rnd=(lo,hi)=>lo+Math.floor(Math.random()*(hi-lo+1));
- if(brainDifficulty==='hard'&&Math.random()<.4){a=rnd(2,12);b=rnd(2,12);op='×';answer=a*b}
- else{const limit=brainDifficulty==='easy'?10:brainDifficulty==='normal'?40:90;
- a=rnd(1,limit);b=rnd(1,brainDifficulty==='easy'?9:brainDifficulty==='normal'?20:40);op=Math.random()<.5?'−':'＋';if(op==='−'&&a<b)[a,b]=[b,a];answer=op==='−'?a-b:a+b}
- const opts=new Set([answer]);while(opts.size<4)opts.add(Math.max(0,answer+rnd(-6,6)));renderBrain(a+' '+op+' '+b+' ＝ ?',answer,[...opts],makeCalc,{timed:true})}
-function makeMemory(){cancelGameFeedback('brain');brainMode='memory';stopCalc();const round=++brainRound,n=({easy:2,normal:3,hard:4})[brainDifficulty],lo=10**(n-1),hi=10**n-lo;const randomDigits=()=>String(lo+Math.floor(Math.random()*hi)),digits=randomDigits(),box=$('brainPanel');box.replaceChildren();let p=document.createElement('p');p.textContent='この数字をゆっくり覚えてくださいね。';let num=document.createElement('div');num.className='number';num.textContent=digits;box.append(p,num,button('覚えた！','blue wide',()=>{if(round!==brainRound)return;const opts=new Set([digits,[...digits].reverse().join('')]);while(opts.size<4)opts.add(randomDigits());renderBrain('さっきの数字は？',digits,[...opts],makeMemory)}))}
+ const rnd=(lo,hi)=>lo+Math.floor(Math.random()*(hi-lo+1));
+ let a,b,c,question,answer;const type=rnd(0,brainDifficulty==='easy'?1:brainDifficulty==='normal'?3:4);
+ if(type===0||type===1){
+  a=rnd(brainDifficulty==='hard'?101:20,brainDifficulty==='hard'?399:brainDifficulty==='normal'?99:69);
+  b=rnd(11,brainDifficulty==='hard'?199:brainDifficulty==='normal'?69:39);
+  if(type===1&&a<b)[a,b]=[b,a];answer=type===0?a+b:a-b;question=a+(type===0?' ＋ ':' − ')+b;
+ }else if(type===2){a=rnd(brainDifficulty==='hard'?12:4,brainDifficulty==='hard'?39:12);b=rnd(3,9);answer=a*b;question=a+' × '+b;
+ }else if(type===3){b=rnd(3,9);c=rnd(brainDifficulty==='hard'?12:4,brainDifficulty==='hard'?29:12);a=b*c;answer=c;question=a+' ÷ '+b;
+ }else{a=rnd(12,30);b=rnd(3,9);c=rnd(2,9);answer=(a+b)*c;question='('+a+' ＋ '+b+') × '+c}
+ const opts=new Set([answer]);const offsets=shuffle([-20,-10,-5,-3,-2,-1,1,2,3,5,10,20]);for(const offset of offsets){if(answer+offset>=0)opts.add(answer+offset);if(opts.size===4)break}
+ renderBrain(question+' ＝ ?',answer,[...opts],makeCalc,{timed:true})}
+function makeMemory(){cancelGameFeedback('brain');brainMode='memory';stopCalc();const round=++brainRound,n=({easy:3,normal:4,hard:5})[brainDifficulty],lo=10**(n-1),hi=10**n-lo;const randomDigits=()=>String(lo+Math.floor(Math.random()*hi)),digits=randomDigits(),box=$('brainPanel');box.replaceChildren();let p=document.createElement('p');p.textContent='この数字をゆっくり覚えてくださいね。';let num=document.createElement('div');num.className='number';num.textContent=digits;box.append(p,num,button('覚えた！','blue wide',()=>{if(round!==brainRound)return;const opts=new Set([digits,[...digits].reverse().join('')]);while(opts.size<4)opts.add(randomDigits());renderBrain('さっきの数字は？',digits,[...opts],makeMemory)}))}
 $('calcMode').onclick=makeCalc;$('memoryMode').onclick=makeMemory;
 document.querySelectorAll('input[name="brainDifficulty"]').forEach(r=>r.onchange=()=>{if(r.checked){brainDifficulty=r.value;brainMode==='calc'?makeCalc():makeMemory()}});
 let puzzle=null,puzzleIndex=-1,entries={},selected=null,given=new Set(),clueStart=null,crossDifficulty='easy',crossGraded=false,crossWrong=new Set();
@@ -536,7 +572,7 @@ $('dismissBreak').onclick=()=>{$('breakNotice').hidden=true;breakPending=false};
 setInterval(tickBreak,5000);
 document.addEventListener('visibilitychange',()=>{
  activeTick=Date.now();
- if(document.hidden){++talkToken;questionGate=null;stopSpeech();pauseCalc();pauseBgm();return}
+ if(document.hidden){hideGameCaption();++talkToken;questionGate=null;stopSpeech();pauseCalc();pauseBgm();return}
  startBgm();resumeCalc();showClock();fetchWeather();resumeGameFeedback();
  if(current==='closed'){$('reopen').onclick();return}
  // Returning from another app is not a fresh launch. Continue the unfinished question only.

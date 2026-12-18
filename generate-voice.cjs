@@ -1,6 +1,6 @@
 // Run on GitHub Actions. VOICEVOX Nemo (male 2, normal), no API key.
 const fs=require('fs'),path=require('path'),vm=require('vm'),crypto=require('crypto'),{spawnSync}=require('child_process');
-const CREDIT='VOICEVOX Nemo:男声2（CV:かちょゴリラ）',SPEAKER_ID=10000,PROFILE='nemo-male2-v1';
+const CREDIT='VOICEVOX Nemo:男声2（CV:かちょゴリラ）',SPEAKER_ID=10000,PROFILE='nemo-male2-v2';
 const keys=vm.runInNewContext(['data.js','voice.js'].map(f=>fs.readFileSync(path.join(__dirname,f),'utf8')).join('\n')+'\nvoiceCatalog()');
 const base=process.env.VOICE_ENGINE_URL||'http://127.0.0.1:50021';
 function selectSpeaker(speakers){
@@ -10,7 +10,7 @@ function selectSpeaker(speakers){
 }
 function voiceText(key){
  const dayReadings={'1日':'ついたち','2日':'ふつか','3日':'みっか','4日':'よっか','5日':'いつか','6日':'むいか','7日':'なのか','8日':'ようか','9日':'ここのか','10日':'とおか','14日':'じゅうよっか','20日':'はつか','24日':'にじゅうよっか'};
- return dayReadings[key]||key.replaceAll('惠子さん','けいこさん');
+ return dayReadings[key]||key.replaceAll('恵子様','けいこさま').replaceAll('IQ','アイキュー').replaceAll('O型','オー型');
 }
 function tuneQuery(query,key){
  query.speedScale=1;query.pitchScale=0;query.intonationScale=1;query.volumeScale=1;
@@ -42,7 +42,7 @@ async function main(out){
    const query=tuneQuery(await (await request('/audio_query?'+new URLSearchParams({text:voiceText(key),speaker:speaker.id}),{method:'POST'})).json(),key);
    const wav=Buffer.from(await (await request('/synthesis?'+new URLSearchParams({speaker:speaker.id}),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(query)})).arrayBuffer());
    // Encode without trimming silence: the pauses are part of each recorded utterance.
-   const ff=spawnSync('ffmpeg',['-hide_banner','-loglevel','error','-f','wav','-i','pipe:0','-ac','1','-ar','24000','-codec:a','libmp3lame','-b:a','40k','-y',dest],{input:wav});
+   const ff=spawnSync('ffmpeg',['-hide_banner','-loglevel','error','-f','wav','-i','pipe:0','-ac','1','-ar','24000','-af','volume=1.35,alimiter=limit=0.95:level=false','-codec:a','libmp3lame','-b:a','40k','-y',dest],{input:wav});
    if(ff.status!==0||!fs.existsSync(dest)||fs.statSync(dest).size<128)throw Error('MP3 error '+key+' '+String(ff.stderr));
   }
   manifest.clips[key]='voices/'+name;

@@ -3,8 +3,9 @@ const $=id=>document.getElementById(id), pick=a=>a[Math.floor(Math.random()*a.le
 const get=(key,fallback)=>{try{return JSON.parse(localStorage.getItem('omoide-'+key))??fallback}catch{return fallback}};
 const put=(key,v)=>{try{localStorage.setItem('omoide-'+key,JSON.stringify(v));return true}catch{return false}};
 const WEATHER_LOCATION=Object.freeze({name:'福岡県福岡市早良区',lat:33.5818,lon:130.3484}); // 早良区役所付近
-let prefs={weather:true,speech:true,voice:'',speed:1,med:true,masterVolume:.8,bgm:true,calcSeconds:60,...get('prefs',{})};
+let prefs={weather:true,speech:true,voice:'',speed:1,med:true,masterVolume:1,bgm:true,calcSeconds:60,...get('prefs',{})};
 if(prefs.voiceProfile!=='nemo-male2-v1'){prefs.voiceProfile='nemo-male2-v1';prefs.speed=1;put('prefs',prefs)}
+if(!prefs.volumeV26){prefs.volumeV26=true;if(prefs.masterVolume!==0)prefs.masterVolume=1;put('prefs',prefs)}
 if('location' in prefs){delete prefs.location;put('prefs',prefs)} // discard any previous region selection
 function savePrefs(){put('prefs',prefs)}
 function appVolume(){return Math.max(0,Math.min(1,Number(prefs.masterVolume)||0))}
@@ -45,12 +46,12 @@ function dayKey(d=new Date()){return [d.getFullYear(),String(d.getMonth()+1).pad
 function dayNumber(d=new Date()){return Math.floor(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/86400000)}
 function phase(d=new Date()){const h=d.getHours();return h<5||h>=22?'late':h<11?'morning':h<17?'afternoon':'evening'}
 function dateText(d){return d.getMonth()+1+'月'+d.getDate()+'日 '+weekdays[d.getDay()]+'曜日'}
-function spokenDate(d){return '今日は'+dateText(d)+'です。ただいま'+d.getHours()+'時'+d.getMinutes()+'分です。'}
+function spokenDate(d,first=false){const date=d.getMonth()+1+'月'+d.getDate()+'日',w=weekdays[d.getDay()]+'曜日',time=d.getHours()+'時'+d.getMinutes()+'分';return first?'本日は'+date+'で'+w+'です。\nただ今の時間は'+time+'です。':'本日は'+date+w+'で、只今のお時間は、'+time+'でございます。'}
 function showClock(){const d=new Date();$('date').textContent=d.getFullYear()+'年 '+dateText(d);$('clock').textContent=String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');renderWeather()}
 let questionGate=null;
 let dialogueText='',speechToken=0,typingTimer=0,startTimer=0,packedManifest=null,packedAudio=null,manifestPending=null;
 let packedNeedsReset=false;
-function validVoiceManifest(v){return v?.clips&&Object.keys(v.clips).length>0&&v.credit==='VOICEVOX Nemo:男声2（CV:かちょゴリラ）'&&v.speakerId===10000&&v.profile==='nemo-male2-v1'}
+function validVoiceManifest(v){return v?.clips&&Object.keys(v.clips).length>0&&v.credit==='VOICEVOX Nemo:男声2（CV:かちょゴリラ）'&&v.speakerId===10000&&v.profile==='nemo-male2-v2'}
 // A network/cache request must never prevent the conversation from starting.
 function within(promise,ms,fallback=null){
  let timer;return Promise.race([Promise.resolve(promise).catch(()=>fallback),new Promise(resolve=>{timer=setTimeout(()=>resolve(fallback),ms)})]).finally(()=>clearTimeout(timer));
@@ -117,7 +118,7 @@ function stopSpeech(){
 }
 // Keep the exact kanji on screen, but tell the voice engine the intended reading.
 function pronunciation(text){
- const name='惠子さん',reading='けいこさん',map=[0];let spoken='',i=0;
+ const name='恵子様',reading='けいこさま',map=[0];let spoken='',i=0;
  while(i<text.length){
   if(text.startsWith(name,i)){
    spoken+=reading;
@@ -242,7 +243,7 @@ function weatherKey(){return dayKey()+'|'+WEATHER_LOCATION.lat+','+WEATHER_LOCAT
 let weatherData=get('weatherData',null),weatherPending=null;
 function weatherToday(){return prefs.weather&&weatherData?.key===weatherKey()?weatherData:null}
 function descWeather(code){if(code===0)return '晴れ';if(code<=2)return '晴れ時々くもり';if(code===3)return 'くもり';if(code<=48)return '霧';if(code>=71&&code<=77||code===85||code===86)return '雪';if(code>=95)return '雷雨';return '雨'}
-function weatherSentence(){const w=weatherToday();if(!w)return '';let text='今日の天気予報は'+w.desc+'です。';if(w.morningRain)text+='午前中は雨が降る可能性があります。お出かけの時は傘があると安心ですね。';else if(w.desc.includes('雨')||w.prob>=50)text+='お出かけの時は傘があると安心ですね。';else if(w.desc.includes('雪'))text+='足元に気をつけてくださいね。';return text}
+function weatherSentence(first=false){const w=weatherToday();if(!w)return first?'今日の天気予報はまだ確認できていません。':'本日のお天気はまだ確認できておりません。';return first?'今日の天気予報は'+w.desc+'です。':'本日のお天気は'+w.desc+'でございます。'}
 function renderWeather(){const w=weatherToday();$('weather').textContent=!prefs.weather?'天気：通信なし':w?WEATHER_LOCATION.name+'：'+w.desc+(Number.isFinite(w.prob)?'・降水確率 '+w.prob+'%':'')+'（今日の予報）':WEATHER_LOCATION.name+'：天気予報は未取得'}
 async function fetchWeather(){
  const key=weatherKey();if(!prefs.weather||!key||weatherToday()||!navigator.onLine||get('weatherAttempt','')===key)return;
@@ -259,18 +260,20 @@ async function fetchWeather(){
  }catch{}finally{weatherPending=null;renderWeather()}})();return weatherPending
 }
 let visit=get('visit',{day:'',n:0}),talkToken=0,talkStep=0,talkFinished=false,talkQuestions=[];
-const GAME_PROMPT='惠子さん、それでは今日は何をして遊びますか？';
+const GAME_PROMPT='恵子様、それでは今日は何をして遊びますか？';
 function nextVisit(){const key=dayKey();visit={day:key,n:visit.day===key?visit.n+1:1};put('visit',visit);return visit.n-1}
 let openingAnnounced=false,openingText="",openingVoiceStarted=false,talkPhase=null;
-let recentTopics=get('talk-recent-v20',[]);
+let recentTopics=get('talk-recent-v20',[]),sessionTopics=new Set(),sessionReplies=new Set();
+let introShown=!!get('intro-v26-shown',false);
 if(!Array.isArray(recentTopics))recentTopics=[];
 function chooseTopic(pool){
  // Unseen first; otherwise use the least-recently selected topic. Random among equally fresh topics.
+ const unused=pool.filter(q=>!sessionTopics.has(q.text));if(unused.length)pool=unused;
  const seen=q=>recentTopics.lastIndexOf(q.text);
  const oldest=Math.min(...pool.map(seen));
  const q=pick(pool.filter(q=>seen(q)===oldest));
  recentTopics=recentTopics.filter(t=>t!==q.text).concat(q.text).slice(-100);
- put('talk-recent-v20',recentTopics);
+ put('talk-recent-v20',recentTopics);sessionTopics.add(q.text);
  return q;
 }
 const LATE_FRIENDLY_KINDS=new Set(['mood','photo','pace','season','music_memory','weather_feel','memory','season_pick','landscape','flower_pick','favorite_color','animals','showa','scenery_pick','talk_more']);
@@ -287,11 +290,6 @@ function makeQuestions(index,d,opening=false){
  const meal=p==='morning'?'朝ごはん':p==='afternoon'?'お昼ごはん':'晩ごはん';
  const mealQ={kind:'meal',text:'ところで、'+meal+'は食べましたか？',options:[['yes','はい'],['no','いいえ']]};
  const topics=TIME_TOPICS[p].filter(q=>q.kind!=='meal'&&(prefs.med||!q.medical));
- if(opening){
-  const daily=chooseTopic(topics),social=chooseTopic(FRIENDLY_TOPICS);
-  recentTopics=recentTopics.filter(t=>t!==mealQ.text).concat(mealQ.text).slice(-100);put('talk-recent-v20',recentTopics);
-  return shuffle([mealQ,daily,social]);
- }
  const pool=[...FRIENDLY_TOPICS,...topics,mealQ],chosen=[];
  while(chosen.length<3)chosen.push(chooseTopic(pool.filter(q=>!chosen.includes(q))));
  return chosen;
@@ -310,8 +308,8 @@ function checkTalkPhase(){
 }
 function nextReply(kind,key,alternatives=null){
  const pool=alternatives||RESPONSES[kind][key],storageKey='last-reply-'+kind+'-'+key,last=get(storageKey,-1);
- const available=pool.map((_,i)=>i).filter(i=>i!==last);
- const index=pick(available.length?available:[0]);put(storageKey,index);return pool[index];
+ const choices=pool.map((_,i)=>i),unused=choices.filter(i=>i!==last&&!sessionReplies.has(pool[i]));
+ const available=choices.filter(i=>i!==last);const index=pick(unused.length?unused:available.length?available:choices);put(storageKey,index);sessionReplies.add(pool[index]);return pool[index];
 }
 function hideAnswers(){
  questionGate=null;const box=$('answers');box.hidden=true;box.replaceChildren();
@@ -340,7 +338,7 @@ function answer(q,key){
  if(refreshTalkPhase()){++talkToken;askTurn(talkQuestions[talkStep].text);return}
  ++talkToken;
  const baseReply=(q.kind==='meal'||q.kind==='med')?nextReply(q.kind,key):nextReply(q.kind,key,q.replies[key]);
- const reply=(talkStep===1?'惠子さん、':'')+baseReply;
+ const reply=(talkStep===1?'恵子様、':'')+baseReply;
  talkStep++;
  if(talkStep<talkQuestions.length){
   askTurn(reply+'\n'+talkQuestions[talkStep].text);
@@ -351,14 +349,19 @@ function answer(q,key){
 }
 function advanceToGames(){if(current==='home'&&talkFinished)go('games')}
 async function greet({fresh=false}={}){
- const token=++talkToken,idx=fresh?nextVisit():Math.max(0,visit.n-1),isOpening=!openingAnnounced;let d=new Date();
- talkPhase=phase(d);talkQuestions=makeQuestions(idx,d,isOpening);talkStep=0;talkFinished=false;
- const make=()=>{const greetings=GREETINGS[phase(d)]||GREETINGS.evening,g=greetings[((dayNumber(d)%greetings.length)+greetings.length)%greetings.length],opening=g.match(/^.*?[。！？]/)?.[0]||g,daily=g.slice(opening.length);return isOpening?[opening,INTRO,daily?'惠子さん、'+daily:'',spokenDate(d),weatherSentence(),talkQuestions[0].text].filter(Boolean).join('\n'):talkQuestions[0].text};
+ if(typeof DATA_VERSION==='undefined'||DATA_VERSION!==26){paintDialogue('アプリを更新しています。少し待ってから開き直してください。');return}
+ const token=++talkToken,idx=fresh?nextVisit():Math.max(0,visit.n-1),isOpening=!openingAnnounced,first=isOpening&&!introShown;let d=new Date();
+ const buildQuestions=()=>{let qs=makeQuestions(idx,d,isOpening);if(first){qs=[INTRO_TOPIC,...qs.filter(q=>q.text!==INTRO_TOPIC.text).slice(0,2)];sessionTopics.add(INTRO_TOPIC.text)}return qs};
+ talkPhase=phase(d);talkQuestions=buildQuestions();talkStep=0;talkFinished=false;
+ const make=()=>{const g=(GREETINGS[phase(d)]||GREETINGS.evening)[((dayNumber(d)%30)+30)%30],opening=g.match(/^.*?[。！？]/)?.[0]||g;
+ return isOpening?[opening,first?INTRO:'ダヴィンチです。',spokenDate(d,first),weatherSentence(first),first?INTRO_BIO:'',talkQuestions[0].text].filter(Boolean).join('\n'):talkQuestions[0].text};
  stopSpeech();hideAnswers();const preview=make();if(isOpening){openingText=preview;openingVoiceStarted=false}paintDialogue(preview,false);setSpokenText(isOpening?preview.split('\n')[0]:'少しお待ちくださいね。',false);
  await Promise.all([within(fetchWeather(),5000),loadPackedVoice()]);
  if(token!==talkToken||current!=='home')return;
- d=new Date();if(talkPhase!==phase(d)){talkPhase=phase(d);talkQuestions=makeQuestions(idx,d,isOpening)}
- const text=make();if(isOpening){openingText=text;openingVoiceStarted=false}openingAnnounced=true;askTurn(text);
+ d=new Date();if(talkPhase!==phase(d)){talkPhase=phase(d);talkQuestions=buildQuestions()}
+ const text=make();if(isOpening){openingText=text;openingVoiceStarted=false}openingAnnounced=true;
+ if(first){introShown=true;put('intro-v26-shown',true)}
+ askTurn(text);
 }
 $('finishTalk').onclick=()=>{if(current==='home')go('games')};
 let current='home',prefsReturn='home';
@@ -388,12 +391,13 @@ function go(id,{historyEntry=true}={}){
  if(id==='cross'&&!puzzle)loadPuzzle();
  if(id==='photos')renderPhotos();
  if(id==='prefs')populateVoices();
+ if(id!==previous)resumeGameFeedback();
 }
 history.replaceState({screen:'home'},'');window.addEventListener('popstate',e=>go(e.state?.screen||'home',{historyEntry:false}));
 $('settings').onclick=()=>go('prefs');$('backHome').onclick=()=>go(current==='prefs'?prefsReturn:'games');
 $('restartTalk').onclick=()=>{go('home');greet({fresh:true})};
 $('closeApp').onclick=()=>{go('closed');$('breakNotice').hidden=true;stopSpeech();resetPackedPlayer();try{window.close()}catch{}};
-$('reopen').onclick=()=>{stopSpeech();resetPackedPlayer();openingAnnounced=false;openingText='';openingVoiceStarted=false;go('home');greet({fresh:true})};
+$('reopen').onclick=()=>{stopSpeech();resetPackedPlayer();openingAnnounced=false;openingText='';openingVoiceStarted=false;sessionTopics.clear();sessionReplies.clear();go('home');greet({fresh:true})};
 document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>go(b.dataset.go));
 $('weatherEnabled').checked=prefs.weather;$('weatherEnabled').onchange=()=>{prefs.weather=$('weatherEnabled').checked;savePrefs();renderWeather();if(prefs.weather)fetchWeather()};
 $('bgmEnabled').checked=prefs.bgm;
@@ -404,33 +408,34 @@ $('calcSeconds').onchange=()=>{prefs.calcSeconds=Number($('calcSeconds').value);
 $('speechEnabled').checked=prefs.speech;$('speechEnabled').onchange=()=>{prefs.speech=$('speechEnabled').checked;savePrefs();if(!prefs.speech)stopSpeech()};
 $('voice').onchange=()=>{prefs.voice=$('voice').value;savePrefs()};$('speed').value=prefs.speed;$('speed').oninput=()=>{prefs.speed=Number($('speed').value);savePrefs()};
 $('medEnabled').checked=prefs.med;$('medEnabled').onchange=()=>{prefs.med=$('medEnabled').checked;savePrefs()};
-$('testVoice').onclick=()=>{const test=()=>speak('惠子さん、こんにちは。今日もゆっくり楽しみましょうね。',{force:true});if(packedManifest)test();else loadPackedVoice().then(test)};
+$('testVoice').onclick=()=>{const test=()=>speak('恵子様、こんにちは。今日もゆっくり楽しみましょうね。',{force:true});if(packedManifest)test();else loadPackedVoice().then(test)};
 let quizCurrent=null,quizTotal=0,quizCorrect=0,quizDeck=[],quizDifficulty='easy';
 let idiomCurrent=null,idiomTotal=0,idiomCorrect=0,idiomDeck=[],idiomDifficulty='easy';
 function shuffle(a){let r=[...a];for(let i=r.length-1;i>0;i--){let j=Math.floor(Math.random()*(i+1));[r[i],r[j]]=[r[j],r[i]]}return r}
-const CORRECT_REPLIES=['正解！すばらしい！','大正解！お見事です。','よくわかりましたね！'];
-const WRONG_REPLIES=['残念！','惜しい！'];
-function scrollFeedback(result,next){
- requestAnimationFrame(()=>{const top=result.getBoundingClientRect().top,bottom=next.getBoundingClientRect().bottom,header=document.querySelector('.topbar').getBoundingClientRect().bottom,footer=$('footer').getBoundingClientRect().top;
- if(top<header||bottom>footer-8){const y=window.scrollY+bottom-footer+12;window.scrollTo({top:Math.max(0,Math.min(y,window.scrollY+top-header-8)),behavior:'smooth'})}})
+const gameResults=new Map();
+let lastGameReply={yes:null,no:null},gameReplyDeck={yes:[],no:[]};
+function randomGameReply(ok){const k=ok?'yes':'no',pool=ok?CORRECT_REPLIES:WRONG_REPLIES;if(!gameReplyDeck[k].length){gameReplyDeck[k]=shuffle(pool);if(gameReplyDeck[k][gameReplyDeck[k].length-1]===lastGameReply[k]&&gameReplyDeck[k].length>1){const a=gameReplyDeck[k];[a[0],a[a.length-1]]=[a[a.length-1],a[0]]}}return lastGameReply[k]=gameReplyDeck[k].pop()}
+function scrollFeedback(result){requestAnimationFrame(()=>result.scrollIntoView({block:'nearest',behavior:'smooth'}))}
+function cancelGameFeedback(screen){if(gameResults.has(screen)){gameResults.delete(screen);if(current===screen)stopSpeech()}}
+function resumeGameFeedback(){const r=gameResults.get(current);if(!r||document.hidden)return;const screen=current;
+ speak(r.text,{onDone:()=>{if(current!==screen||document.hidden||gameResults.get(screen)!==r)return;gameResults.delete(screen);r.next()}});
 }
-function renderQuestion(q,{question,options,result,next,score,answers,record}){
- $(question).textContent=q[0];$(result).textContent='';$(next).hidden=true;const box=$(options);box.replaceChildren();
+function gameFeedback(screen,result,text,next){result.textContent=text;gameResults.set(screen,{text,next});scrollFeedback(result);if(current===screen)resumeGameFeedback()}
+function renderQuestion(q,{screen,question,options,result,record,next}){
+ $(question).textContent=q[0];$(result).textContent='';const box=$(options);box.replaceChildren();let answered=false;
  const order=shuffle(q[1].map((opt,i)=>({opt,i})));
  for(const {opt,i} of order){const b=document.createElement('button');b.className='outline';b.textContent=opt;b.onclick=()=>{
-  box.querySelectorAll('button').forEach(x=>x.disabled=true);const correct=i===q[2];if(correct)b.className='green';else b.className='orange';
-  record(correct);const reply=correct?pick(CORRECT_REPLIES):pick(WRONG_REPLIES)+' 正解は「'+q[1][q[2]]+'」でした！';
-  $(result).textContent=reply;$(next).hidden=false;feedback(reply);scrollFeedback($(result),$(next));
+  if(answered)return;answered=true;box.children&&Array.from(box.children).forEach(x=>x.disabled=true);const correct=i===q[2];b.className=correct?'green':'orange';
+  record(correct);const reply=randomGameReply(correct)+(correct?'':' 正解は「'+q[1][q[2]]+'」でした！');
+  gameFeedback(screen,$(result),reply,()=>{next();$(question).scrollIntoView({block:'nearest',behavior:'smooth'})});
  };box.append(b)}
 }
-function showQuiz(){if(!quizDeck.length)quizDeck=shuffle(QUIZZES[quizDifficulty]);quizCurrent=quizDeck.pop();$('quizScore').textContent=quizTotal+'問中 '+quizCorrect+'問正解';renderQuestion(quizCurrent,{question:'quizQuestion',options:'quizOptions',result:'quizResult',next:'nextQuiz',record:ok=>{quizTotal++;if(ok)quizCorrect++;$('quizScore').textContent=quizTotal+'問中 '+quizCorrect+'問正解'}})}
-function showIdiom(){if(!idiomDeck.length)idiomDeck=shuffle(IDIOMS[idiomDifficulty]);idiomCurrent=idiomDeck.pop();$('idiomScore').textContent=idiomTotal+'問中 '+idiomCorrect+'問正解';renderQuestion(idiomCurrent,{question:'idiomQuestion',options:'idiomOptions',result:'idiomResult',next:'nextIdiom',record:ok=>{idiomTotal++;if(ok)idiomCorrect++;$('idiomScore').textContent=idiomTotal+'問中 '+idiomCorrect+'問正解'}})}
+function showQuiz(){cancelGameFeedback('quiz');if(!quizDeck.length)quizDeck=shuffle(QUIZZES[quizDifficulty]);quizCurrent=quizDeck.pop();$('quizScore').textContent=quizTotal+'問中 '+quizCorrect+'問正解';renderQuestion(quizCurrent,{screen:'quiz',question:'quizQuestion',options:'quizOptions',result:'quizResult',next:showQuiz,record:ok=>{quizTotal++;if(ok)quizCorrect++;$('quizScore').textContent=quizTotal+'問中 '+quizCorrect+'問正解'}})}
+function showIdiom(){cancelGameFeedback('idioms');if(!idiomDeck.length)idiomDeck=shuffle(IDIOMS[idiomDifficulty]);idiomCurrent=idiomDeck.pop();$('idiomScore').textContent=idiomTotal+'問中 '+idiomCorrect+'問正解';renderQuestion(idiomCurrent,{screen:'idioms',question:'idiomQuestion',options:'idiomOptions',result:'idiomResult',next:showIdiom,record:ok=>{idiomTotal++;if(ok)idiomCorrect++;$('idiomScore').textContent=idiomTotal+'問中 '+idiomCorrect+'問正解'}})}
 document.querySelectorAll('input[name="quizDifficulty"]').forEach(r=>r.onchange=()=>{if(r.checked){quizDifficulty=r.value;quizDeck=[];quizTotal=quizCorrect=0;showQuiz()}});
 document.querySelectorAll('input[name="idiomDifficulty"]').forEach(r=>r.onchange=()=>{if(r.checked){idiomDifficulty=r.value;idiomDeck=[];idiomTotal=idiomCorrect=0;showIdiom()}});
-$('nextQuiz').onclick=()=>{showQuiz();$('quizQuestion').scrollIntoView({block:'nearest',behavior:'smooth'})};
-$('nextIdiom').onclick=()=>{showIdiom();$('idiomQuestion').scrollIntoView({block:'nearest',behavior:'smooth'})};
 function button(text,cls,fn){let b=document.createElement('button');b.textContent=text;b.className=cls;b.onclick=fn;return b}
-let brainRound=0,calcClock=null;
+let brainRound=0,calcClock=null,brainDifficulty='easy',brainMode='calc';
 function stopCalc(){calcClock=null}
 function pauseCalc(){if(calcClock&&calcClock.deadline){calcClock.remaining=Math.max(0,calcClock.deadline-Date.now());calcClock.deadline=0}}
 function resumeCalc(){if(calcClock&&!calcClock.deadline&&current==='brain'&&!document.hidden){calcClock.deadline=Date.now()+calcClock.remaining;tickCalc()}}
@@ -444,15 +449,15 @@ function tickCalc(){
 setInterval(tickCalc,200);
 function renderBrain(question,answer,choices,next,{timed=false}={}){
  stopCalc();const box=$('brainPanel');box.replaceChildren();const h=document.createElement('div');h.className='number';h.textContent=question;box.append(h);
- const opts=document.createElement('div');opts.className='choices';const status=document.createElement('p');status.className='feedback';status.setAttribute('aria-live','polite');const nextButton=button('次の問題','blue wide',next);nextButton.hidden=true;
+ const opts=document.createElement('div');opts.className='choices';const status=document.createElement('p');status.className='feedback';status.setAttribute('aria-live','polite');
  let answered=false;
  function finish(v,expired=false){
   if(answered)return;
   if(!expired&&timed&&calcClock?.deadline&&Date.now()>=calcClock.deadline){tickCalc();return}
   answered=true;if(calcClock){calcClock.label.textContent=expired?'0':calcClock.label.textContent;calcClock.wrap.classList.add('finished')}stopCalc();opts.querySelectorAll('button').forEach(b=>b.disabled=true);
   const ok=!expired&&String(v)===String(answer);
-  status.textContent=expired?'時間切れ。答えは '+answer+' です。':ok?'正解！すばらしいです。':'大丈夫。答えは '+answer+' です。';
-  feedback(expired?'大丈夫。答えは '+answer+' です。':status.textContent);nextButton.hidden=false;
+  const text=(expired?'時間切れです。 ':'')+randomGameReply(ok)+(ok?'':' 答えは '+answer+' です。');
+  gameFeedback('brain',status,text,next);
  }
  for(const v of shuffle(choices))opts.append(button(v,'outline',()=>finish(v)));
  box.append(opts);
@@ -464,16 +469,26 @@ function renderBrain(question,answer,choices,next,{timed=false}={}){
   const track=document.createElement('div');track.className='timer-track';const bar=document.createElement('div');bar.className='timer-bar';bar.style.width='100%';track.append(bar);wrap.append(line,track);box.append(wrap);
   calcClock={total,remaining:total,deadline:0,label,bar,wrap,expire:()=>finish(null,true)};resumeCalc();
  }
- box.append(status,nextButton)
+ box.append(status)
 }
-function makeCalc(){++brainRound;const a=1+Math.floor(Math.random()*40),b=1+Math.floor(Math.random()*20),minus=Math.random()<.5&&a>=b,answer=minus?a-b:a+b,opts=new Set([answer]);while(opts.size<4)opts.add(Math.max(0,answer+Math.floor(Math.random()*13)-6));renderBrain(a+(minus?' − ':' ＋ ')+b+' ＝ ?',answer,[...opts],makeCalc,{timed:true})}
-function makeMemory(){stopCalc();const round=++brainRound;const digits=String(100+Math.floor(Math.random()*900));const box=$('brainPanel');box.replaceChildren();let p=document.createElement('p');p.textContent='この数字をゆっくり覚えてくださいね。';let num=document.createElement('div');num.className='number';num.textContent=digits;box.append(p,num,button('覚えた！','blue wide',()=>{if(round!==brainRound)return;const opts=new Set([digits,digits[2]+digits[1]+digits[0]]);while(opts.size<4)opts.add(String(100+Math.floor(Math.random()*900)));renderBrain('さっきの数字は？',digits,[...opts],makeMemory)}))}
+function makeCalc(){cancelGameFeedback('brain');brainMode='calc';++brainRound;
+ let a,b,op,answer;const rnd=(lo,hi)=>lo+Math.floor(Math.random()*(hi-lo+1));
+ if(brainDifficulty==='hard'&&Math.random()<.4){a=rnd(2,12);b=rnd(2,12);op='×';answer=a*b}
+ else{const limit=brainDifficulty==='easy'?10:brainDifficulty==='normal'?40:90;
+ a=rnd(1,limit);b=rnd(1,brainDifficulty==='easy'?9:brainDifficulty==='normal'?20:40);op=Math.random()<.5?'−':'＋';if(op==='−'&&a<b)[a,b]=[b,a];answer=op==='−'?a-b:a+b}
+ const opts=new Set([answer]);while(opts.size<4)opts.add(Math.max(0,answer+rnd(-6,6)));renderBrain(a+' '+op+' '+b+' ＝ ?',answer,[...opts],makeCalc,{timed:true})}
+function makeMemory(){cancelGameFeedback('brain');brainMode='memory';stopCalc();const round=++brainRound,n=({easy:2,normal:3,hard:4})[brainDifficulty],lo=10**(n-1),hi=10**n-lo;const randomDigits=()=>String(lo+Math.floor(Math.random()*hi)),digits=randomDigits(),box=$('brainPanel');box.replaceChildren();let p=document.createElement('p');p.textContent='この数字をゆっくり覚えてくださいね。';let num=document.createElement('div');num.className='number';num.textContent=digits;box.append(p,num,button('覚えた！','blue wide',()=>{if(round!==brainRound)return;const opts=new Set([digits,[...digits].reverse().join('')]);while(opts.size<4)opts.add(randomDigits());renderBrain('さっきの数字は？',digits,[...opts],makeMemory)}))}
 $('calcMode').onclick=makeCalc;$('memoryMode').onclick=makeMemory;
-let puzzle=null,puzzleIndex=-1,entries={},selected=null,given=new Set(),clueStart=null,crossDifficulty='easy';
+document.querySelectorAll('input[name="brainDifficulty"]').forEach(r=>r.onchange=()=>{if(r.checked){brainDifficulty=r.value;brainMode==='calc'?makeCalc():makeMemory()}});
+let puzzle=null,puzzleIndex=-1,entries={},selected=null,given=new Set(),clueStart=null,crossDifficulty='easy',crossGraded=false,crossWrong=new Set();
 const KANA='あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほまみむめもやゆよらりるれろわをんがぎぐげござじずぜぞだぢづでどばびぶべぼぱぴぷぺぽゃゅょっ'.split('');
-function loadPuzzle({advance=true}={}){closeKanaEditor();if(advance||puzzleIndex<0)puzzleIndex=(puzzleIndex+1)%PUZZLES.length;puzzle=PUZZLES[puzzleIndex];entries={};given=new Set();selected=null;clueStart=null;const ids=shuffle(puzzle.letters.map((_,i)=>i+1));for(const id of ids.slice(0,Math.min(ids.length-1,({easy:5,normal:3,hard:1})[crossDifficulty]))){given.add(id);entries[id]=puzzle.letters[id-1]}$('crossStatus').textContent='まずは空いているマスを選んでね。';drawPuzzle();$('clues').textContent='';for(const c of puzzle.clues){const number=puzzle.rows[c.y-1][c.x-1],b=button(number+'番 '+(c.direction==='横'?'→':'↓')+'：'+c.hint,'clue-button',()=>{selected=number;clueStart=[c.y-1,c.x-1];drawPuzzle();openKanaEditor(number);});$('clues').append(b)}}
-function drawPuzzle(){const box=$('board');box.style.gridTemplateColumns='repeat('+puzzle.rows[0].length+',minmax(0,1fr))';box.replaceChildren();for(const [ri,row] of puzzle.rows.entries())for(const [ci,id] of row.entries()){if(!id){const b=document.createElement('div');b.className='black';box.append(b);continue}const b=button('', 'cell'+(given.has(id)?' given':'')+(selected===id?' selected':'')+(clueStart?.[0]===ri&&clueStart?.[1]===ci?' clue-start':''),()=>{selected=id;clueStart=null;drawPuzzle();openKanaEditor(id)});const n=document.createElement('small');n.textContent=id;b.append(n,document.createTextNode(entries[id]||''));b.setAttribute('aria-label',id+'番 '+(entries[id]||'空欄'));box.append(b)}}
-function enterKana(ch){if(!selected){$('crossStatus').textContent='先にマスを選んでね。';return}if(given.has(selected)){$('crossStatus').textContent='ここはヒントの文字だよ。';return}entries[selected]=ch;drawPuzzle();if(puzzle.letters.every((l,i)=>entries[i+1]===l)){$('crossStatus').textContent='完成！おめでとうございます！';feedback('完成！おめでとうございます！')}else $('crossStatus').textContent=Object.values(entries).filter(Boolean).length===puzzle.letters.length?'もう一度、言葉を確認してみましょう。':'その調子です。'}
+function loadPuzzle({advance=true}={}){cancelGameFeedback('cross');crossGraded=false;crossWrong=new Set();closeKanaEditor();if(advance||puzzleIndex<0)puzzleIndex=(puzzleIndex+1)%PUZZLES.length;puzzle=PUZZLES[puzzleIndex];entries={};given=new Set();selected=null;clueStart=null;const ids=shuffle(puzzle.letters.map((_,i)=>i+1));for(const id of ids.slice(0,Math.min(ids.length-1,({easy:5,normal:3,hard:1})[crossDifficulty]))){given.add(id);entries[id]=puzzle.letters[id-1]}$('crossStatus').textContent='まずは空いているマスを選んでね。';drawPuzzle();$('clues').textContent='';for(const c of puzzle.clues){const number=puzzle.rows[c.y-1][c.x-1],b=button(number+'番 '+(c.direction==='横'?'→':'↓')+'：'+c.hint,'clue-button',()=>{if(crossGraded)return;selected=number;clueStart=[c.y-1,c.x-1];drawPuzzle();openKanaEditor(number);});$('clues').append(b)}}
+function drawPuzzle(){const box=$('board');box.style.gridTemplateColumns='repeat('+puzzle.rows[0].length+',minmax(0,1fr))';box.replaceChildren();for(const [ri,row] of puzzle.rows.entries())for(const [ci,id] of row.entries()){if(!id){const b=document.createElement('div');b.className='black';box.append(b);continue}const b=button('', 'cell'+(given.has(id)?' given':'')+(selected===id?' selected':'')+(crossWrong.has(id)?' corrected':'')+(clueStart?.[0]===ri&&clueStart?.[1]===ci?' clue-start':''),()=>{if(crossGraded)return;selected=id;clueStart=null;drawPuzzle();openKanaEditor(id)});const n=document.createElement('small');n.textContent=id;b.append(n,document.createTextNode(entries[id]||''));b.setAttribute('aria-label',id+'番 '+(entries[id]||'空欄'));box.append(b)}}
+function gradeCross(){if(crossGraded||!puzzle.letters.every((_,i)=>entries[i+1]))return;crossGraded=true;closeKanaEditor();crossWrong=new Set(puzzle.letters.flatMap((l,i)=>entries[i+1]===l?[]:[i+1]));const ok=crossWrong.size===0;
+ if(!ok)puzzle.letters.forEach((l,i)=>entries[i+1]=l);
+ drawPuzzle();gameFeedback('cross',$('crossStatus'),randomGameReply(ok)+(ok?' 完成です！':' 正しい文字を表示しました。'),loadPuzzle);
+}
+function enterKana(ch){if(crossGraded)return;if(!selected){$('crossStatus').textContent='先にマスを選んでね。';return}if(given.has(selected)){$('crossStatus').textContent='ここはヒントの文字だよ。';return}entries[selected]=ch;drawPuzzle();$('crossStatus').textContent='その調子です。';gradeCross()}
 function closeKanaEditor(){
  $('kanaInput').blur();$('kanaEditor').hidden=true;$('kana').hidden=true;$('toggleKana').textContent='ひらがな一覧';
 }
@@ -493,7 +508,7 @@ $('kanaCancel').onclick=closeKanaEditor;
 $('toggleKana').onclick=()=>{$('kanaInput').blur();$('kana').hidden=!$('kana').hidden;$('toggleKana').textContent=$('kana').hidden?'ひらがな一覧':'一覧を閉じる'};
 for(const ch of KANA)$('kana').append(button(ch,'',()=>{enterKana(ch);closeKanaEditor()}));
 document.querySelectorAll('input[name="crossDifficulty"]').forEach(r=>r.onchange=()=>{if(r.checked){crossDifficulty=r.value;loadPuzzle({advance:false})}});
-$('eraseKana').onclick=()=>{enterKana('');closeKanaEditor()};$('nextPuzzle').onclick=()=>loadPuzzle();$('hint').onclick=()=>{if(!puzzle)return;const id=selected&&!given.has(selected)?selected:puzzle.letters.findIndex((l,i)=>entries[i+1]!==l)+1;if(!id)return;selected=id;entries[id]=puzzle.letters[id-1];given.add(id);drawPuzzle();$('crossStatus').textContent=puzzle.letters.every((l,i)=>entries[i+1]===l)?'完成！おめでとう！':id+'番の文字を入れました。'};
+$('eraseKana').onclick=()=>{enterKana('');closeKanaEditor()};$('hint').onclick=()=>{if(!puzzle||crossGraded)return;const id=selected&&!given.has(selected)?selected:puzzle.letters.findIndex((l,i)=>entries[i+1]!==l)+1;if(!id)return;selected=id;entries[id]=puzzle.letters[id-1];given.add(id);drawPuzzle();$('crossStatus').textContent=id+'番の文字を入れました。';gradeCross()};
 let dbPromise=null,photos=[],photoIndex=0,photoURL=null,thumbnailURLs=[];
 function database(){if(!dbPromise)dbPromise=new Promise((resolve,reject)=>{let req=indexedDB.open('omoide-photos',1);req.onupgradeneeded=()=>req.result.createObjectStore('images',{keyPath:'id',autoIncrement:true});req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error)});return dbPromise}
 async function photoRequest(mode,operation){const db=await database();return new Promise((resolve,reject)=>{const tx=db.transaction('images',mode),request=operation(tx.objectStore('images'));tx.oncomplete=()=>resolve(request.result);tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error)})}
@@ -514,7 +529,7 @@ function tickBreak(){
  if(activeMillis>=30*60*1000){activeMillis-=30*60*1000;breakPending=true}
  if(breakPending){
   $('breakNotice').hidden=false;
-  if(!questionGate&&!(packedAudio&&!packedAudio.paused)&&!('speechSynthesis'in window&&speechSynthesis.speaking)){breakPending=false;speak(BREAK_PROMPT)}
+  if(!questionGate&&!gameResults.has(current)&&!speechActive&&!(packedAudio&&!packedAudio.paused)&&!('speechSynthesis'in window&&speechSynthesis.speaking)){breakPending=false;speak(BREAK_PROMPT)}
  }
 }
 $('dismissBreak').onclick=()=>{$('breakNotice').hidden=true;breakPending=false};
@@ -522,7 +537,7 @@ setInterval(tickBreak,5000);
 document.addEventListener('visibilitychange',()=>{
  activeTick=Date.now();
  if(document.hidden){++talkToken;questionGate=null;stopSpeech();pauseCalc();pauseBgm();return}
- startBgm();resumeCalc();showClock();fetchWeather();
+ startBgm();resumeCalc();showClock();fetchWeather();resumeGameFeedback();
  if(current==='closed'){$('reopen').onclick();return}
  // Returning from another app is not a fresh launch. Continue the unfinished question only.
  if(current==='home'&&!talkFinished&&talkQuestions[talkStep]){

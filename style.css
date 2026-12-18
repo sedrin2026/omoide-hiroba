@@ -134,3 +134,10 @@ body.games-screen .volume-bar button{min-height:40px}
  #home #answers button{min-height:40px;font-size:17px}
  #home #finishTalk{min-height:39px}
 }
+
+/* V26: connected crossword grid, a single shared 1px border between adjacent cells. */
+.board{gap:0;padding:0;border:2px solid #4a3d30;border-radius:0;overflow:hidden}
+.board .cell,.board .black{border-radius:0;border:0;border-right:1px solid #4a3d30;border-bottom:1px solid #4a3d30;min-height:0;min-width:0}
+.board .cell.corrected{background:#ffdfb6;color:#663300}
+#brain .difficulty{margin-bottom:8px}
+#brain .feedback:empty{display:none}

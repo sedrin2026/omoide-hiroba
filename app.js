@@ -50,26 +50,33 @@ let questionGate=null;
 let dialogueText='',speechToken=0,typingTimer=0,startTimer=0,packedManifest=null,packedAudio=null,manifestPending=null;
 let packedNeedsReset=false;
 function validVoiceManifest(v){return v?.clips&&Object.keys(v.clips).length>0&&['AivisSpeech:Shinjou Tomoharu','VOICEVOX:玄野武宏'].includes(v.credit)}
+// A network/cache request must never prevent the conversation from starting.
+function within(promise,ms,fallback=null){
+ let timer;return Promise.race([Promise.resolve(promise).catch(()=>fallback),new Promise(resolve=>{timer=setTimeout(()=>resolve(fallback),ms)})]).finally(()=>clearTimeout(timer));
+}
+let manifestChecked=false;
 function loadPackedVoice(){
  if(packedManifest)return Promise.resolve(packedManifest);
  if(manifestPending)return manifestPending;
+ const read=async r=>r&&r.ok?await r.json():null;
  manifestPending=(async()=>{
-  const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),12000);
-  let v=null;
-  try{const r=await fetch('./voice-manifest.json',{cache:'no-cache',signal:ctrl.signal});if(r.ok)v=await r.json()}catch{}finally{clearTimeout(timer)}
+  let ctrl=typeof AbortController==='function'?new AbortController():null;
+  let v=await within(Promise.resolve().then(()=>fetch('./voice-manifest.json',{cache:'no-cache',...(ctrl?{signal:ctrl.signal}:{})})).then(read),5000);
+  if(ctrl)ctrl.abort();
   if(!validVoiceManifest(v)&&typeof caches!=='undefined'){
-   try{const r=await caches.match(new URL('./voice-manifest.json',document.baseURI).href,{ignoreSearch:true});if(r)v=await r.json()}catch{}
+   v=await within(Promise.resolve().then(()=>caches.match(new URL('./voice-manifest.json',document.baseURI).href,{ignoreSearch:true})).then(read),2000);
   }
-  if(validVoiceManifest(v)){packedManifest=v;try{populateVoices()}catch{}}
+  if(validVoiceManifest(v))packedManifest=v;
+  manifestChecked=true;try{populateVoices()}catch{}
   return packedManifest;
- })().finally(()=>{manifestPending=null});
+ })().catch(()=>null).finally(()=>{manifestPending=null});
  return manifestPending;
 }
 function voices(){return ('speechSynthesis' in window?speechSynthesis.getVoices():[]).filter(v=>v.localService===true&&/^ja(?:-|$)/i.test(v.lang))}
 function populateVoices(){
  const select=$('voice'),list=voices();select.replaceChildren();
  if(packedManifest){const aivis=packedManifest.credit==='AivisSpeech:Shinjou Tomoharu';select.add(new Option((aivis?'ダヴィンチ（AivisSpeech）':'玄野武宏')+'・オフライン','packed'));select.disabled=true;$('voiceHelp').textContent='収録音声を使用します。スマホの読み上げ設定は不要です。';if($('voiceCredit'))$('voiceCredit').textContent='音声：'+packedManifest.credit+(aivis?'（ACML-NC 1.0）':'');return}select.disabled=false;
- if(!list.length){select.add(new Option('端末内の日本語音声が見つかりません',''));$('voiceHelp').textContent='スマホの設定で日本語の読み上げ音声をダウンロードしてください。音声がなくても文字で楽しめます。';return}
+ if(!list.length){select.add(new Option(manifestChecked?'収録音声を再確認してください':'収録音声を確認中…',''));$('voiceHelp').textContent=manifestChecked?'収録音声を取得できませんでした。「声を試す」で再確認します。端末内の日本語音声は予備用です。':'ダヴィンチの収録音声には端末内の日本語音声は不要です。';return}
  list.forEach(v=>select.add(new Option(v.name,v.voiceURI)));select.value=list.some(v=>v.voiceURI===prefs.voice)?prefs.voice:list[0].voiceURI;$('voiceHelp').textContent='通信しない日本語音声だけを使用します。';
 }
 // Reveal the current dialogue from left to right, following speech boundaries where available.
@@ -182,7 +189,7 @@ function speak(text,{force=false,dialogue=false,onDone=null}={}){
  if((!prefs.speech&&!force)||appVolume()===0){finishSilently();return;}
  const joined=voicePlan(text,{joinName:true});
  const plan=packedManifest&&joined.every(v=>packedManifest.clips[v.key])?joined:voicePlan(text);
- if(packedManifest&&plan.length&&plan.every(v=>packedManifest.clips[v.key])){playPacked(text,plan,{token,dialogue,onDone,force});return}
+ if(packedManifest&&plan.length&&plan.every(v=>packedManifest.clips[v.key])){try{playPacked(text,plan,{token,dialogue,onDone,force})}catch{resetPackedPlayer();finishSilently()}return}
  if(!('speechSynthesis' in window)){$('voiceStatus').hidden=false;$('voiceStatus').textContent='この端末は音声読み上げに対応していません。';finishSilently();return}
  const list=voices(),voice=list.find(v=>v.voiceURI===prefs.voice)||list[0];
  if(!voice){$('voiceStatus').hidden=false;$('voiceStatus').textContent='収録音声を読み込めませんでした。「もう一度聞く」で再試行してください。';finishSilently();return}
@@ -222,7 +229,7 @@ function replayDialogue(){
   openingAnnounced=true;
   const text=!changed&&!openingVoiceStarted&&openingText&&dialogueText===openingText?openingText:q.text;
   askTurn(text,{force:true});
- }else if(talkFinished)speak(dialogueText||$('speech').textContent,{force:true,dialogue:true,onDone:advanceToGames});
+ }else if(talkFinished)speak(dialogueText||$('speech').textContent,{force:true,dialogue:true,onDone:advanceToGames});else greet({fresh:true});
 }
 $('speak').onclick=()=>{
  if(packedManifest){resetPackedPlayer();replayDialogue();return}
@@ -270,8 +277,9 @@ function makeQuestions(index,d,opening=false){
  const p=phase(d);
  if(p==='late'){
   // Never ask about meals, medication, inhalers, or activity plans late at night.
-  const pool=[...TIME_TOPICS.late,...FRIENDLY_TOPICS.filter(q=>LATE_FRIENDLY_KINDS.has(q.kind))],chosen=[];
-  if(opening)chosen.push(chooseTopic(TIME_TOPICS.late));
+  const dedicated=Array.isArray(TIME_TOPICS.late)?TIME_TOPICS.late:[];
+  const safe=FRIENDLY_TOPICS.filter(q=>LATE_FRIENDLY_KINDS.has(q.kind)),pool=[...dedicated,...safe],chosen=[];
+  if(opening)chosen.push(chooseTopic(dedicated.length?dedicated:safe));
   while(chosen.length<3)chosen.push(chooseTopic(pool.filter(q=>!chosen.includes(q))));
   return chosen;
  }
@@ -344,9 +352,9 @@ function advanceToGames(){if(current==='home'&&talkFinished)go('games')}
 async function greet({fresh=false}={}){
  const token=++talkToken,idx=fresh?nextVisit():Math.max(0,visit.n-1),isOpening=!openingAnnounced;let d=new Date();
  talkPhase=phase(d);talkQuestions=makeQuestions(idx,d,isOpening);talkStep=0;talkFinished=false;
- const make=()=>{const g=GREETINGS[phase(d)][((dayNumber(d)%30)+30)%30],opening=g.match(/^.*?[。！？]/)?.[0]||g,daily=g.slice(opening.length);return isOpening?[opening,INTRO,daily?'惠子さん、'+daily:'',spokenDate(d),weatherSentence(),talkQuestions[0].text].filter(Boolean).join('\n'):talkQuestions[0].text};
- stopSpeech();hideAnswers();const preview=make();if(isOpening){openingText=preview;openingVoiceStarted=false}paintDialogue(preview,false);
- await Promise.all([fetchWeather(),loadPackedVoice()]);
+ const make=()=>{const greetings=GREETINGS[phase(d)]||GREETINGS.evening,g=greetings[((dayNumber(d)%greetings.length)+greetings.length)%greetings.length],opening=g.match(/^.*?[。！？]/)?.[0]||g,daily=g.slice(opening.length);return isOpening?[opening,INTRO,daily?'惠子さん、'+daily:'',spokenDate(d),weatherSentence(),talkQuestions[0].text].filter(Boolean).join('\n'):talkQuestions[0].text};
+ stopSpeech();hideAnswers();const preview=make();if(isOpening){openingText=preview;openingVoiceStarted=false}paintDialogue(preview,false);setSpokenText(isOpening?preview.split('\n')[0]:'少しお待ちくださいね。',false);
+ await Promise.all([within(fetchWeather(),5000),loadPackedVoice()]);
  if(token!==talkToken||current!=='home')return;
  d=new Date();if(talkPhase!==phase(d)){talkPhase=phase(d);talkQuestions=makeQuestions(idx,d,isOpening)}
  const text=make();if(isOpening){openingText=text;openingVoiceStarted=false}openingAnnounced=true;askTurn(text);
@@ -395,7 +403,7 @@ $('calcSeconds').onchange=()=>{prefs.calcSeconds=Number($('calcSeconds').value);
 $('speechEnabled').checked=prefs.speech;$('speechEnabled').onchange=()=>{prefs.speech=$('speechEnabled').checked;savePrefs();if(!prefs.speech)stopSpeech()};
 $('voice').onchange=()=>{prefs.voice=$('voice').value;savePrefs()};$('speed').value=prefs.speed;$('speed').oninput=()=>{prefs.speed=Number($('speed').value);savePrefs()};
 $('medEnabled').checked=prefs.med;$('medEnabled').onchange=()=>{prefs.med=$('medEnabled').checked;savePrefs()};
-$('testVoice').onclick=()=>speak('惠子さん、こんにちは。今日もゆっくり楽しみましょうね。',{force:true});
+$('testVoice').onclick=()=>{const test=()=>speak('惠子さん、こんにちは。今日もゆっくり楽しみましょうね。',{force:true});if(packedManifest)test();else loadPackedVoice().then(test)};
 let quizCurrent=null,quizTotal=0,quizCorrect=0,quizDeck=[],quizDifficulty='easy';
 let idiomCurrent=null,idiomTotal=0,idiomCorrect=0,idiomDeck=[],idiomDifficulty='easy';
 function shuffle(a){let r=[...a];for(let i=r.length-1;i>0;i--){let j=Math.floor(Math.random()*(i+1));[r[i],r[j]]=[r[j],r[i]]}return r}

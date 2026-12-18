@@ -11,7 +11,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@v4
       - uses: actions/configure-pages@v5
@@ -27,21 +27,29 @@ jobs:
           path: |
             _site/voices
             _site/voice-manifest.json
-          key: voicevox-kurono-v1-${{ hashFiles('data.js', 'voice.js', 'generate-voice.cjs') }}
+          key: nemo-male2-v1-${{ hashFiles('data.js', 'voice.js', 'generate-voice.cjs') }}
       - name: Generate Japanese audio
         if: steps.voice-cache.outputs.cache-hit != 'true'
         run: |
           if ! command -v ffmpeg >/dev/null; then sudo apt-get update && sudo apt-get install -y ffmpeg; fi
-          docker run -d --name voicevox -p 127.0.0.1:50021:50021 ghcr.io/voicevox/voicevox_engine:cpu-0.26.2
-          for x in $(seq 1 180); do
-            if curl -fsS http://127.0.0.1:50021/speakers >/dev/null; then break; fi
-            sleep 2
+          docker pull voicevox/voicevox_nemo_engine:cpu-latest
+          docker run -d --name nemo -p 127.0.0.1:50021:50021 -p 127.0.0.1:50121:50121 voicevox/voicevox_nemo_engine:cpu-latest
+          PORT=""
+          for x in $(seq 1 120); do
+            for p in 50021 50121; do
+              if curl -fsS --max-time 3 "http://127.0.0.1:$p/speakers" >/dev/null; then PORT="$p"; break; fi
+            done
+            if [ -n "$PORT" ]; then break; fi
+            sleep 3
           done
-          curl -fsS http://127.0.0.1:50021/speakers >/dev/null || { docker logs voicevox; exit 1; }
-          node generate-voice.cjs _site
+          if [ -z "$PORT" ]; then docker logs nemo; exit 1; fi
+          VOICE_ENGINE_URL="http://127.0.0.1:$PORT" node generate-voice.cjs _site
+      - name: Engine logs on failure
+        if: failure()
+        run: docker logs nemo || true
       - name: Verify generated site
         run: |
-          node -e "const fs=require('fs');const m=JSON.parse(fs.readFileSync('_site/voice-manifest.json'));if(Object.keys(m.clips).length<400)throw Error('missing audio');for(const v of Object.values(m.clips))if(!fs.statSync('_site/'+v).size)throw Error(v)"
+          node generate-voice.cjs --verify _site
           du -sh _site
       - uses: actions/upload-pages-artifact@v4
         with:

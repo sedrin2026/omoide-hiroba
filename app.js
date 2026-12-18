@@ -3,7 +3,8 @@ const $=id=>document.getElementById(id), pick=a=>a[Math.floor(Math.random()*a.le
 const get=(key,fallback)=>{try{return JSON.parse(localStorage.getItem('omoide-'+key))??fallback}catch{return fallback}};
 const put=(key,v)=>{try{localStorage.setItem('omoide-'+key,JSON.stringify(v));return true}catch{return false}};
 const WEATHER_LOCATION=Object.freeze({name:'福岡県福岡市早良区',lat:33.5818,lon:130.3484}); // 早良区役所付近
-let prefs={weather:true,speech:true,voice:'',speed:.85,med:true,masterVolume:.8,bgm:true,calcSeconds:60,...get('prefs',{})};
+let prefs={weather:true,speech:true,voice:'',speed:1,med:true,masterVolume:.8,bgm:true,calcSeconds:60,...get('prefs',{})};
+if(prefs.voiceProfile!=='nemo-male2-v1'){prefs.voiceProfile='nemo-male2-v1';prefs.speed=1;put('prefs',prefs)}
 if('location' in prefs){delete prefs.location;put('prefs',prefs)} // discard any previous region selection
 function savePrefs(){put('prefs',prefs)}
 function appVolume(){return Math.max(0,Math.min(1,Number(prefs.masterVolume)||0))}
@@ -21,10 +22,10 @@ function updateBgmButton(){
 function pumpBgm(){
  if(!bgmAudio)return;
  const talking=speechActive||(packedAudio&&!packedAudio.paused)||('speechSynthesis' in window&&speechSynthesis.speaking);
- bgmAudio.volume=appVolume()*(talking?.08:.60);
+ bgmAudio.volume=appVolume()*(talking?.08:.25);
 }
 function startBgm(){
- if(!prefs.bgm||document.hidden||current==='closed'||(speechActive&&voicePriority))return;
+ if(!prefs.bgm||document.hidden||current==='closed')return;
  try{
   const mode=musicMode();if(!BGM_TRACKS[mode])return;
   if(!bgmAudio){bgmAudio=new Audio();bgmAudio.loop=true;bgmAudio.preload='auto';bgmAudio.onplay=updateBgmButton;bgmAudio.onpause=updateBgmButton;bgmAudio.onerror=updateBgmButton}
@@ -49,7 +50,7 @@ function showClock(){const d=new Date();$('date').textContent=d.getFullYear()+'�
 let questionGate=null;
 let dialogueText='',speechToken=0,typingTimer=0,startTimer=0,packedManifest=null,packedAudio=null,manifestPending=null;
 let packedNeedsReset=false;
-function validVoiceManifest(v){return v?.clips&&Object.keys(v.clips).length>0&&['AivisSpeech:Shinjou Tomoharu','VOICEVOX:玄野武宏'].includes(v.credit)}
+function validVoiceManifest(v){return v?.clips&&Object.keys(v.clips).length>0&&v.credit==='VOICEVOX Nemo:男声2（CV:かちょゴリラ）'&&v.speakerId===10000&&v.profile==='nemo-male2-v1'}
 // A network/cache request must never prevent the conversation from starting.
 function within(promise,ms,fallback=null){
  let timer;return Promise.race([Promise.resolve(promise).catch(()=>fallback),new Promise(resolve=>{timer=setTimeout(()=>resolve(fallback),ms)})]).finally(()=>clearTimeout(timer));
@@ -75,7 +76,7 @@ function loadPackedVoice(){
 function voices(){return ('speechSynthesis' in window?speechSynthesis.getVoices():[]).filter(v=>v.localService===true&&/^ja(?:-|$)/i.test(v.lang))}
 function populateVoices(){
  const select=$('voice'),list=voices();select.replaceChildren();
- if(packedManifest){const aivis=packedManifest.credit==='AivisSpeech:Shinjou Tomoharu';select.add(new Option((aivis?'ダヴィンチ（AivisSpeech）':'玄野武宏')+'・オフライン','packed'));select.disabled=true;$('voiceHelp').textContent='収録音声を使用します。スマホの読み上げ設定は不要です。';if($('voiceCredit'))$('voiceCredit').textContent='音声：'+packedManifest.credit+(aivis?'（ACML-NC 1.0）':'');return}select.disabled=false;
+ if(packedManifest){select.add(new Option('ダヴィンチ（男声2・かちょゴリラ）','packed'));select.disabled=true;$('voiceHelp').textContent='収録音声を使用します。スマホの読み上げ設定は不要です。';if($('voiceCredit'))$('voiceCredit').textContent='音声：'+packedManifest.credit;return}select.disabled=false;
  if(!list.length){select.add(new Option(manifestChecked?'収録音声を再確認してください':'収録音声を確認中…',''));$('voiceHelp').textContent=manifestChecked?'収録音声を取得できませんでした。「声を試す」で再確認します。端末内の日本語音声は予備用です。':'ダヴィンチの収録音声には端末内の日本語音声は不要です。';return}
  list.forEach(v=>select.add(new Option(v.name,v.voiceURI)));select.value=list.some(v=>v.voiceURI===prefs.voice)?prefs.voice:list[0].voiceURI;$('voiceHelp').textContent='通信しない日本語音声だけを使用します。';
 }
@@ -128,7 +129,7 @@ function pronunciation(text){
 }
 function playPacked(text,plan,{token,dialogue,onDone,force=false}){
  speechActive=true;voicePriority=force||text===openingText;
- if(voicePriority)pauseBgm();else pumpBgm();
+ pumpBgm();startBgm();
  if(!packedAudio)packedAudio=new Audio();
  let a=packedAudio,index=0,done=false,serial=0,retries=0;
  const active=id=>!done&&token===speechToken&&id===serial;
@@ -154,7 +155,7 @@ function playPacked(text,plan,{token,dialogue,onDone,force=false}){
    if(retries++===0&&err?.name!=='NotAllowedError'){
     // Android can retain a stopped media element after closing the installed web app.
     ++serial;clearSpeechTimers();resetPackedPlayer();a=packedAudio=new Audio();
-    voicePriority=true;pauseBgm();playClip();return;
+    voicePriority=true;pumpBgm();startBgm();playClip();return;
    }
    finish(true);
   }
@@ -162,7 +163,7 @@ function playPacked(text,plan,{token,dialogue,onDone,force=false}){
   a.onerror=()=>fail(a.error);
   try{
    a.src=new URL(packedManifest.clips[clip.key],document.baseURI).href;
-   a.volume=appVolume();a.playbackRate=Math.max(.65,Math.min(1.3,prefs.speed/.85));
+   a.volume=appVolume();a.playbackRate=Math.max(.65,Math.min(1.3,prefs.speed));
    const playing=a.play();
    startTimer=setTimeout(()=>fail(),10000);
    Promise.resolve(playing).then(()=>{
@@ -193,7 +194,7 @@ function speak(text,{force=false,dialogue=false,onDone=null}={}){
  if(!('speechSynthesis' in window)){$('voiceStatus').hidden=false;$('voiceStatus').textContent='この端末は音声読み上げに対応していません。';finishSilently();return}
  const list=voices(),voice=list.find(v=>v.voiceURI===prefs.voice)||list[0];
  if(!voice){$('voiceStatus').hidden=false;$('voiceStatus').textContent='収録音声を読み込めませんでした。「もう一度聞く」で再試行してください。';finishSilently();return}
- speechActive=true;voicePriority=force||text===openingText;if(voicePriority)pauseBgm();else pumpBgm();if(dialogue)paintDialogue(text,false);
+ speechActive=true;voicePriority=force||text===openingText;pumpBgm();startBgm();if(dialogue)paintDialogue(text,false);
  const voiced=pronunciation(text);
  const msg=new SpeechSynthesisUtterance(voiced.text);msg.voice=voice;msg.lang='ja-JP';msg.rate=prefs.speed;msg.volume=appVolume();
  let started=false,shown=0,lastBoundary=0,lastTick=0,finished=false;

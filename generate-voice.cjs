@@ -10,7 +10,7 @@ function selectSpeaker(speakers){
 }
 function voiceText(key){
  const dayReadings={'1日':'ついたち','2日':'ふつか','3日':'みっか','4日':'よっか','5日':'いつか','6日':'むいか','7日':'なのか','8日':'ようか','9日':'ここのか','10日':'とおか','14日':'じゅうよっか','20日':'はつか','24日':'にじゅうよっか'};
- return dayReadings[key]||key.replaceAll('お客様','おきゃくさま').replaceAll('IQ','アイキュー').replaceAll('O型','オー型');
+ return dayReadings[key]||key.replaceAll('IQ','アイキュー').replaceAll('O型','オー型');
 }
 function tuneQuery(query,key){
  query.speedScale=1;query.pitchScale=0;query.intonationScale=1;query.volumeScale=1;
@@ -26,7 +26,7 @@ function clipName(key){return crypto.createHash('sha256').update(PROFILE+'|'+key
 async function request(url,opts={}){const r=await fetch(base+url,{...opts,signal:AbortSignal.timeout(180000)});if(!r.ok)throw Error(r.status+' '+url+' '+(await r.text()).slice(0,300));return r}
 function verify(out){
  const m=JSON.parse(fs.readFileSync(path.join(out,'voice-manifest.json'),'utf8'));
- if(m.credit!==CREDIT||m.speakerId!==SPEAKER_ID||m.profile!==PROFILE||m.settings?.speedScale!==1||m.settings?.pitchScale!==0||m.settings?.intonationScale!==1)throw Error('違う音声モデルです');
+ if(m.appBuild!==38||m.credit!==CREDIT||m.speakerId!==SPEAKER_ID||m.profile!==PROFILE||m.settings?.speedScale!==1||m.settings?.pitchScale!==0||m.settings?.intonationScale!==1)throw Error('違う音声モデルです');
  for(const k of keys){const expected='voices/'+clipName(k);if(m.clips[k]!==expected||fs.statSync(path.join(out,expected)).size<128)throw Error('音声欠落: '+k);}
  console.log('Verified '+keys.length+' clips, '+m.credit);
 }
@@ -34,7 +34,7 @@ async function main(out){
  const speaker=selectSpeaker(await (await request('/speakers')).json());
  console.log(CREDIT,speaker.id);
  const voiceDir=path.join(out,'voices');fs.mkdirSync(voiceDir,{recursive:true});
- const manifest={version:3,credit:CREDIT,profile:PROFILE,speakerId:SPEAKER_ID,settings:{speedScale:1,pitchScale:0,intonationScale:1,sentencePause:.5},clips:{}};
+ const manifest={version:3,appBuild:38,credit:CREDIT,profile:PROFILE,speakerId:SPEAKER_ID,settings:{speedScale:1,pitchScale:0,intonationScale:1,sentencePause:.5},clips:{}};
  let i=0;
  for(const key of keys){
   const name=clipName(key),dest=path.join(voiceDir,name);

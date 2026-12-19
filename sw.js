@@ -1,4 +1,4 @@
-// V34 source; workflow replaces cache name per deployment.
+// V38 source; workflow replaces cache name per deployment.
 const CACHE='omoide-hiroba-v5-offline-voice';
 const FILES=['./','./index.html','./style.css','./data.js','./voice.js','./app.js','./manifest.webmanifest','./icon-192.png','./icon-512.png'];
 self.addEventListener('install',event=>event.waitUntil((async()=>{
@@ -7,7 +7,7 @@ self.addEventListener('install',event=>event.waitUntil((async()=>{
  const manifest=await fetch('./voice-manifest.json',{cache:'reload'});
  if(!manifest.ok)throw Error('音声ファイル未生成');
  const data=await manifest.clone().json();
- if(!data.clips||!Object.keys(data.clips).length)throw Error('音声ファイルなし');
+ if(data.appBuild!==38||!data.clips||!Object.keys(data.clips).length)throw Error('音声ファイルなし');
  await cache.put('./voice-manifest.json',manifest);
  const clips=Array.from(new Set(Object.values(data.clips)));
  for(let i=0;i<clips.length;i+=16)await cache.addAll(clips.slice(i,i+16).map(f=>new Request(f,{cache:'reload'})));

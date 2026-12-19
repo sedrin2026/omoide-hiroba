@@ -4,7 +4,7 @@ function voicePlan(text,{joinName=false}={}){
  const result=[];
  function add(key,start,end){if(key)result.push({key,start,end})}
  function parse(part,start){
-  const name='恵子様、';
+  const name='お客様、';
   if(!joinName&&part.startsWith(name)){add(name,start,start+name.length);parse(part.slice(name.length),start+name.length);return}
   // Assemble dynamic date/time without requiring audio for every possible date.
   let m=part.match(/^本日は(\d+)月(\d+)日(で)?([日月火水木金土])曜日です。$/);
@@ -29,13 +29,13 @@ function voicePlan(text,{joinName=false}={}){
 }
 function voiceCatalog(){
  const texts=[
- '恵子様、','それでは今日は何をして遊びますか？','お話ししてくれてありがとう。',INTRO,INTRO_BIO,INTRO_TOPIC.text,...Object.values(INTRO_TOPIC.replies).flat(),BREAK_PROMPT,CLOSE_PROMPT,'ダヴィンチです。','今日の天気予報はまだ確認できていません。','本日のお天気はまだ確認できておりません。','時間切れです。','完成です！','正しい文字を表示しました。',...CORRECT_REPLIES,...WRONG_REPLIES,
+ 'お客様、','それでは今日は何をして遊びますか？','お話ししてくれてありがとう。',INTRO,INTRO_BIO,INTRO_TOPIC.text,...Object.values(INTRO_TOPIC.replies).flat(),BREAK_PROMPT,CLOSE_PROMPT,'ダヴィンチです。','今日の天気予報はまだ確認できていません。','本日のお天気はまだ確認できておりません。','時間切れです。','完成です！','正しい文字を表示しました。',...CORRECT_REPLIES,...WRONG_REPLIES,
  'ところで、朝ごはんは食べましたか？','ところで、お昼ごはんは食べましたか？','ところで、晩ごはんは食べましたか？','ところで、お薬はもう飲みましたか？',
  '午前中は雨が降る可能性があります。','お出かけの時は傘があると安心ですね。','足元に気をつけてくださいね。',
  ...['晴れ','晴れ時々くもり','くもり','霧','雪','雷雨','雨'].flatMap(w=>['今日の天気予報は'+w+'です。','本日のお天気は'+w+'でございます。']),
  'こんにちは。今日もゆっくり楽しみましょうね。','正解！すばらしい！','大正解！お見事です。','よく分かりましたね！','よくわかりましたね！','残念！','惜しい！','正解！すばらしいです。','大丈夫。','完成！おめでとうございます！',
  ...Object.values(GREETINGS).flat(),...Object.values(RESPONSES.meal).flat(),...Object.values(RESPONSES.med).flat(),...RESPONSES.play,
- ...FRIENDLY_TOPICS.flatMap(t=>[t.text,...Object.values(t.replies).flat()]),
+ ...[...FRIENDLY_TOPICS,...PERSONAL_TOPICS,INHALER_GUIDANCE,FAMILY_NOTE_TOPIC].flatMap(t=>[t.text,...Object.values(t.replies).flat()]),
  ...SPECIAL_DAY_TOPICS.flatMap(t=>[t.text,...Object.values(t.replies).flat()]),
  ...Object.values(TIME_TOPICS).flat().flatMap(t=>[t.text,...Object.values(t.replies).flat()]),
  ...Object.values(QUIZZES).flat().map(q=>'大丈夫ですよ。答えは「'+q[1][q[2]]+'」です。'),
@@ -51,14 +51,14 @@ function voiceCatalog(){
  for(let i=0;i<=99;i++)keys.add(String(i));
  // Render naturally connected name + sentence clips for the actual places where we address her.
  const nameTexts=[
-  ...Object.values(GREETINGS).flat().map(g=>'恵子様、'+g.replace(/^.*?[。！？]/,'')),
+  ...Object.values(GREETINGS).flat().map(g=>'お客様、'+g.replace(/^.*?[。！？]/,'')),
   ...[...Object.values(RESPONSES.meal).flat(),...Object.values(RESPONSES.med).flat(),
-     ...FRIENDLY_TOPICS.flatMap(t=>Object.values(t.replies).flat()),
+     ...[...FRIENDLY_TOPICS,...PERSONAL_TOPICS,INHALER_GUIDANCE,FAMILY_NOTE_TOPIC].flatMap(t=>Object.values(t.replies).flat()),
      ...SPECIAL_DAY_TOPICS.flatMap(t=>Object.values(t.replies).flat()),
-     ...Object.values(TIME_TOPICS).flat().flatMap(t=>Object.values(t.replies).flat())].map(t=>'恵子様、'+t),
-  ...FRIENDLY_TOPICS.map(t=>t.text),...Object.values(TIME_TOPICS).flat().map(t=>t.text),
-  '恵子様、それでは今日は何をして遊びますか？',BREAK_PROMPT,CLOSE_PROMPT,'恵子様、こんにちは。今日もゆっくり楽しみましょうね。'
+     ...Object.values(TIME_TOPICS).flat().flatMap(t=>Object.values(t.replies).flat())].map(t=>'お客様、'+t),
+  ...[...FRIENDLY_TOPICS,...PERSONAL_TOPICS,INHALER_GUIDANCE,FAMILY_NOTE_TOPIC].map(t=>t.text),...Object.values(TIME_TOPICS).flat().map(t=>t.text),
+  'お客様、それでは今日は何をして遊びますか？',BREAK_PROMPT,CLOSE_PROMPT,'お客様、こんにちは。今日もゆっくり楽しみましょうね。'
  ];
- for(const t of [...nameTexts,...texts])for(const v of voicePlan(t,{joinName:true}))if(v.key!=='恵子様、')keys.add(v.key);
+ for(const t of [...nameTexts,...texts])for(const v of voicePlan(t,{joinName:true}))if(v.key!=='お客様、')keys.add(v.key);
  return [...keys].filter(Boolean).sort();
 }

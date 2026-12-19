@@ -10,7 +10,7 @@ function selectSpeaker(speakers){
 }
 function voiceText(key){
  const dayReadings={'1日':'ついたち','2日':'ふつか','3日':'みっか','4日':'よっか','5日':'いつか','6日':'むいか','7日':'なのか','8日':'ようか','9日':'ここのか','10日':'とおか','14日':'じゅうよっか','20日':'はつか','24日':'にじゅうよっか'};
- return dayReadings[key]||key.replaceAll('恵子様','けいこさま').replaceAll('IQ','アイキュー').replaceAll('O型','オー型');
+ return dayReadings[key]||key.replaceAll('お客様','おきゃくさま').replaceAll('IQ','アイキュー').replaceAll('O型','オー型');
 }
 function tuneQuery(query,key){
  query.speedScale=1;query.pitchScale=0;query.intonationScale=1;query.volumeScale=1;

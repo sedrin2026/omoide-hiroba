@@ -1,4 +1,4 @@
-name: 惠子さんの秘書 音声生成と公開
+name: 母ちゃんの秘書 音声生成と公開
 on:
   workflow_dispatch:
 permissions:

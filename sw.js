@@ -1,3 +1,4 @@
+// V32 source; workflow replaces cache name per deployment.
 const CACHE='omoide-hiroba-v5-offline-voice';
 const FILES=['./','./index.html','./style.css','./data.js','./voice.js','./app.js','./manifest.webmanifest','./icon-192.png','./icon-512.png'];
 self.addEventListener('install',event=>event.waitUntil((async()=>{

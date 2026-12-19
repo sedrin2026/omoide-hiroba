@@ -180,3 +180,14 @@ body.cross-screen{background:#000}
 #cross .board .cell.given{background:#d9eefb;color:#143a55}
 #cross .board .cell.selected,#cross .board .cell.clue-start{box-shadow:inset 0 0 0 3px #ee9b26;outline:0}
 #cross .board .cell.corrected{background:#ffd1a0;color:#4b2000;box-shadow:inset 0 0 0 2px #b05b18}
+
+/* V31: a number-only cell is always white, including during selection. */
+#cross .board .cell:not(.filled):not(.given){background:#fff;color:#202020}
+#cross .board .cell:not(.filled):not(.given):is(.selected,.clue-start){background:#fff;color:#202020;box-shadow:inset 0 0 0 3px #ee9b26}
+#home #answers[data-count="5"] button:last-child{grid-column:1/-1}
+
+/* V32: local profile controls, large accessible controls. */
+.family-panel label:not(.check){display:block;margin-top:12px;font-weight:700}
+.family-panel input:not([type=checkbox]),.family-panel textarea,.family-panel select{width:100%;max-width:100%;font:inherit;padding:10px;border:1px solid #b9ad99;border-radius:9px;background:white;color:#302b24;box-sizing:border-box}
+.family-panel textarea{resize:vertical}
+.family-panel button{margin-top:10px}

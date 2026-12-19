@@ -36,6 +36,7 @@ function voiceCatalog(){
  'こんにちは。今日もゆっくり楽しみましょうね。','正解！すばらしい！','大正解！お見事です。','よく分かりましたね！','よくわかりましたね！','残念！','惜しい！','正解！すばらしいです。','大丈夫。','完成！おめでとうございます！',
  ...Object.values(GREETINGS).flat(),...Object.values(RESPONSES.meal).flat(),...Object.values(RESPONSES.med).flat(),...RESPONSES.play,
  ...FRIENDLY_TOPICS.flatMap(t=>[t.text,...Object.values(t.replies).flat()]),
+ ...SPECIAL_DAY_TOPICS.flatMap(t=>[t.text,...Object.values(t.replies).flat()]),
  ...Object.values(TIME_TOPICS).flat().flatMap(t=>[t.text,...Object.values(t.replies).flat()]),
  ...Object.values(QUIZZES).flat().map(q=>'大丈夫ですよ。答えは「'+q[1][q[2]]+'」です。'),
  ...[...Object.values(QUIZZES).flat(),...Object.values(IDIOMS).flat()].map(q=>'正解は「'+q[1][q[2]]+'」でした！')
@@ -53,6 +54,7 @@ function voiceCatalog(){
   ...Object.values(GREETINGS).flat().map(g=>'恵子様、'+g.replace(/^.*?[。！？]/,'')),
   ...[...Object.values(RESPONSES.meal).flat(),...Object.values(RESPONSES.med).flat(),
      ...FRIENDLY_TOPICS.flatMap(t=>Object.values(t.replies).flat()),
+     ...SPECIAL_DAY_TOPICS.flatMap(t=>Object.values(t.replies).flat()),
      ...Object.values(TIME_TOPICS).flat().flatMap(t=>Object.values(t.replies).flat())].map(t=>'恵子様、'+t),
   ...FRIENDLY_TOPICS.map(t=>t.text),...Object.values(TIME_TOPICS).flat().map(t=>t.text),
   '恵子様、それでは今日は何をして遊びますか？',BREAK_PROMPT,CLOSE_PROMPT,'恵子様、こんにちは。今日もゆっくり楽しみましょうね。'

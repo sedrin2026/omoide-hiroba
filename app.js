@@ -277,22 +277,28 @@ let introShown=!!get('intro-v26-shown',false);
 if(!Array.isArray(recentTopics))recentTopics=[];
 function chooseTopic(pool){
  // Unseen first; otherwise use the least-recently selected topic. Random among equally fresh topics.
- const unused=pool.filter(q=>!sessionTopics.has(q.text));if(unused.length)pool=unused;
- const seen=q=>recentTopics.lastIndexOf(q.text);
+ const unused=pool.filter(q=>!sessionTopics.has(q.historyKey||q.text));if(unused.length)pool=unused;
+ const key=q=>q.historyKey||q.text;
+ const seen=q=>recentTopics.lastIndexOf(key(q));
  const oldest=Math.min(...pool.map(seen));
  const q=pick(pool.filter(q=>seen(q)===oldest));
- recentTopics=recentTopics.filter(t=>t!==q.text).concat(q.text).slice(-100);
- put('talk-recent-v20',recentTopics);sessionTopics.add(q.text);
+ recentTopics=recentTopics.filter(t=>t!==key(q)).concat(key(q)).slice(-250);
+ put('talk-recent-v20',recentTopics);sessionTopics.add(key(q));
  return q;
 }
 const LATE_FRIENDLY_KINDS=new Set(['mood','photo','pace','season','music_memory','weather_feel','memory','season_pick','landscape','flower_pick','favorite_color','animals','showa','scenery_pick','talk_more','introFood']);
 function makeQuestions(index,d,opening=false){
  const p=phase(d);
+ const special=specialDayTopic(d);
+ const todayKey=dayKey(d);
+ const timely=special&&!sessionTopics.has(special.historyKey)&&get('special-day-last','')!==todayKey&&Math.random()<.5;
+ const addSpecial=chosen=>{if(timely&&chosen.length<3){chosen.push(chooseTopic([special]));put('special-day-last',todayKey)}};
  if(p==='late'){
   // Never ask about meals, medication, inhalers, or activity plans late at night.
   const dedicated=Array.isArray(TIME_TOPICS.late)?TIME_TOPICS.late:[];
-  const safe=FRIENDLY_TOPICS.filter(q=>LATE_FRIENDLY_KINDS.has(q.kind)),pool=[...dedicated,...safe],chosen=[];
+  const safe=FRIENDLY_TOPICS.filter(q=>LATE_FRIENDLY_KINDS.has(q.kind)||q.kind.startsWith("v30_")),pool=[...dedicated,...safe],chosen=[];
   if(opening)chosen.push(chooseTopic(dedicated.length?dedicated:safe));
+  addSpecial(chosen);
   while(chosen.length<3)chosen.push(chooseTopic(pool.filter(q=>!chosen.includes(q))));
   return chosen;
  }
@@ -300,6 +306,7 @@ function makeQuestions(index,d,opening=false){
  const mealQ={kind:'meal',text:'ところで、'+meal+'は食べましたか？',options:[['yes','はい'],['no','いいえ']]};
  const topics=TIME_TOPICS[p].filter(q=>q.kind!=='meal'&&(prefs.med||!q.medical));
  const pool=[...FRIENDLY_TOPICS,...topics,mealQ],chosen=[];
+ addSpecial(chosen);
  while(chosen.length<3)chosen.push(chooseTopic(pool.filter(q=>!chosen.includes(q))));
  return chosen;
 }
@@ -359,7 +366,7 @@ function answer(q,key){
 }
 function advanceToGames(){if(current==='home'&&talkFinished)go('games')}
 async function greet({fresh=false}={}){
- if(typeof DATA_VERSION==='undefined'||DATA_VERSION!==29){paintDialogue('アプリを更新しています。少し待ってから開き直してください。');return}
+ if(typeof DATA_VERSION==='undefined'||DATA_VERSION!==30){paintDialogue('アプリを更新しています。少し待ってから開き直してください。');return}
  const token=++talkToken,idx=fresh?nextVisit():Math.max(0,visit.n-1),isOpening=!openingAnnounced,first=isOpening&&!introShown,foodFirst=isOpening&&!get("food-v27-shown",false);let d=new Date();
  const buildQuestions=()=>{let qs=makeQuestions(idx,d,isOpening);if(first||foodFirst){qs=[INTRO_TOPIC,...qs.filter(q=>q.text!==INTRO_TOPIC.text).slice(0,2)];sessionTopics.add(INTRO_TOPIC.text)}return qs};
  talkPhase=phase(d);talkQuestions=buildQuestions();talkStep=0;talkFinished=false;
@@ -431,8 +438,14 @@ let quizCurrent=null,quizTotal=0,quizCorrect=0,quizDeck=[],quizDifficulty='easy'
 let idiomCurrent=null,idiomTotal=0,idiomCorrect=0,idiomDeck=[],idiomDifficulty='easy';
 function shuffle(a){let r=[...a];for(let i=r.length-1;i>0;i--){let j=Math.floor(Math.random()*(i+1));[r[i],r[j]]=[r[j],r[i]]}return r}
 const gameResults=new Map();
-let lastGameReply={yes:null,no:null},gameReplyDeck={yes:[],no:[]};
-function randomGameReply(ok){const k=ok?'yes':'no',pool=ok?CORRECT_REPLIES:WRONG_REPLIES;if(!gameReplyDeck[k].length){gameReplyDeck[k]=shuffle(pool);if(gameReplyDeck[k][gameReplyDeck[k].length-1]===lastGameReply[k]&&gameReplyDeck[k].length>1){const a=gameReplyDeck[k];[a[0],a[a.length-1]]=[a[a.length-1],a[0]]}}return lastGameReply[k]=gameReplyDeck[k].pop()}
+let replyState=get('game-reply-deck-v30',{last:{},decks:{}});
+if(!replyState||typeof replyState!=='object'||!replyState.last||!replyState.decks)replyState={last:{},decks:{}};
+function randomGameReply(ok){
+ const k=ok?'yes':'no',pool=ok?CORRECT_REPLIES:WRONG_REPLIES;
+ let deck=Array.isArray(replyState.decks[k])?replyState.decks[k].filter(t=>pool.includes(t)):[];
+ if(!deck.length){deck=shuffle(pool);if(deck[deck.length-1]===replyState.last[k]&&deck.length>1)[deck[0],deck[deck.length-1]]=[deck[deck.length-1],deck[0]]}
+ const result=deck.pop();replyState.last[k]=result;replyState.decks[k]=deck;put('game-reply-deck-v30',replyState);return result;
+}
 let activeGameCaption=null;
 function hideGameCaption(){
  const panel=$('gameCaption');
@@ -513,13 +526,27 @@ function makeCalc(){cancelGameFeedback('brain');brainMode='calc';++brainRound;
  }else{a=rnd(12,30);b=rnd(3,9);c=rnd(2,9);answer=(a+b)*c;question='('+a+' ＋ '+b+') × '+c}
  const opts=new Set([answer]);const offsets=shuffle([-20,-10,-5,-3,-2,-1,1,2,3,5,10,20]);for(const offset of offsets){if(answer+offset>=0)opts.add(answer+offset);if(opts.size===4)break}
  renderBrain(question+' ＝ ?',answer,[...opts],makeCalc,{timed:true})}
-function makeMemory(){cancelGameFeedback('brain');brainMode='memory';stopCalc();const round=++brainRound,n=({easy:3,normal:4,hard:5})[brainDifficulty],lo=10**(n-1),hi=10**n-lo;const randomDigits=()=>String(lo+Math.floor(Math.random()*hi)),digits=randomDigits(),box=$('brainPanel');box.replaceChildren();let p=document.createElement('p');p.textContent='この数字をゆっくり覚えてくださいね。';let num=document.createElement('div');num.className='number';num.textContent=digits;box.append(p,num,button('覚えた！','blue wide',()=>{if(round!==brainRound)return;const opts=new Set([digits,[...digits].reverse().join('')]);while(opts.size<4)opts.add(randomDigits());renderBrain('さっきの数字は？',digits,[...opts],makeMemory)}))}
+function memoryChoices(digits,difficulty){
+ const variants=[],swaps=[];
+ for(let i=0;i<digits.length;i++){
+  for(let n=0;n<=9;n++)if(String(n)!==digits[i]&&(i>0||n>0))variants.push(digits.slice(0,i)+n+digits.slice(i+1));
+  if(i+1<digits.length&&digits[i]!==digits[i+1]&&(i>0||digits[i+1]!=='0'))swaps.push(digits.slice(0,i)+digits[i+1]+digits[i]+digits.slice(i+2))
+ }
+ const opts=new Set([digits]);opts.add(pick(variants));
+ if(difficulty!=='easy'){const similar=[...swaps,...variants].filter(v=>!opts.has(v));opts.add(pick(similar))}
+ const lo=10**(digits.length-1),hi=10**digits.length-lo;
+ // A bounded random search, with a deterministic fallback if needed.
+ for(let i=0;i<30&&opts.size<4;i++){const v=String(lo+Math.floor(Math.random()*hi));if([...v].filter((x,j)=>x!==digits[j]).length>=2)opts.add(v)}
+ for(let n=lo;opts.size<4;n++){const v=String(n);if([...v].filter((x,j)=>x!==digits[j]).length>=2)opts.add(v)}
+ return [...opts];
+}
+function makeMemory(){cancelGameFeedback('brain');brainMode='memory';stopCalc();const round=++brainRound,n=({easy:3,normal:4,hard:5})[brainDifficulty],lo=10**(n-1),hi=10**n-lo;const digits=String(lo+Math.floor(Math.random()*hi)),box=$('brainPanel');box.replaceChildren();let p=document.createElement('p');p.textContent='この数字をゆっくり覚えてくださいね。';let num=document.createElement('div');num.className='number';num.textContent=digits;box.append(p,num,button('覚えた！','blue wide',()=>{if(round!==brainRound)return;renderBrain('さっきの数字は？',digits,memoryChoices(digits,brainDifficulty),makeMemory)}))}
 $('calcMode').onclick=makeCalc;$('memoryMode').onclick=makeMemory;
 document.querySelectorAll('input[name="brainDifficulty"]').forEach(r=>r.onchange=()=>{if(r.checked){brainDifficulty=r.value;brainMode==='calc'?makeCalc():makeMemory()}});
 let puzzle=null,puzzleIndex=-1,entries={},selected=null,given=new Set(),clueStart=null,crossDifficulty='easy',crossGraded=false,crossWrong=new Set();
 const KANA='あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほまみむめもやゆよらりるれろわをんがぎぐげござじずぜぞだぢづでどばびぶべぼぱぴぷぺぽゃゅょっ'.split('');
 function loadPuzzle({advance=true}={}){cancelGameFeedback('cross');crossGraded=false;crossWrong=new Set();closeKanaEditor();if(advance||puzzleIndex<0)puzzleIndex=(puzzleIndex+1)%PUZZLES.length;puzzle=PUZZLES[puzzleIndex];entries={};given=new Set();selected=null;clueStart=null;const ids=shuffle(puzzle.letters.map((_,i)=>i+1));for(const id of ids.slice(0,Math.min(ids.length-1,({easy:5,normal:3,hard:1})[crossDifficulty]))){given.add(id);entries[id]=puzzle.letters[id-1]}$('crossStatus').textContent='まずは空いているマスを選んでね。';drawPuzzle();$('clues').textContent='';for(const c of puzzle.clues){const number=puzzle.rows[c.y-1][c.x-1],b=button(number+'番 '+(c.direction==='横'?'→':'↓')+'：'+c.hint,'clue-button',()=>{if(crossGraded)return;selected=number;clueStart=[c.y-1,c.x-1];drawPuzzle();openKanaEditor(number);});$('clues').append(b)}}
-function drawPuzzle(){const box=$('board');box.style.gridTemplateColumns='repeat('+puzzle.rows[0].length+',minmax(0,1fr))';box.replaceChildren();for(const [ri,row] of puzzle.rows.entries())for(const [ci,id] of row.entries()){if(!id){const b=document.createElement('div');b.className='black';box.append(b);continue}const b=button('', 'cell'+(given.has(id)?' given':'')+(selected===id?' selected':'')+(crossWrong.has(id)?' corrected':'')+(clueStart?.[0]===ri&&clueStart?.[1]===ci?' clue-start':''),()=>{if(crossGraded)return;selected=id;clueStart=null;drawPuzzle();openKanaEditor(id)});const n=document.createElement('small');n.textContent=id;b.append(n,document.createTextNode(entries[id]||''));b.setAttribute('aria-label',id+'番 '+(entries[id]||'空欄'));box.append(b)}}
+function drawPuzzle(){const box=$('board');box.style.gridTemplateColumns='repeat('+puzzle.rows[0].length+',minmax(0,1fr))';box.replaceChildren();for(const [ri,row] of puzzle.rows.entries())for(const [ci,id] of row.entries()){if(!id){const b=document.createElement('div');b.className='black';box.append(b);continue}const b=button('', 'cell'+(entries[id]?' filled':'')+(given.has(id)?' given':'')+(selected===id?' selected':'')+(crossWrong.has(id)?' corrected':'')+(clueStart?.[0]===ri&&clueStart?.[1]===ci?' clue-start':''),()=>{if(crossGraded)return;selected=id;clueStart=null;drawPuzzle();openKanaEditor(id)});const n=document.createElement('small');n.textContent=id;b.append(n,document.createTextNode(entries[id]||''));b.setAttribute('aria-label',id+'番 '+(entries[id]||'空欄'));box.append(b)}}
 function gradeCross(){if(crossGraded||!puzzle.letters.every((_,i)=>entries[i+1]))return;crossGraded=true;closeKanaEditor();crossWrong=new Set(puzzle.letters.flatMap((l,i)=>entries[i+1]===l?[]:[i+1]));const ok=crossWrong.size===0;
  if(!ok)puzzle.letters.forEach((l,i)=>entries[i+1]=l);
  drawPuzzle();gameFeedback('cross',$('crossStatus'),randomGameReply(ok)+(ok?' 完成です！':' 正しい文字を表示しました。'),loadPuzzle);

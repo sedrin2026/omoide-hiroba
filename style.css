@@ -173,3 +173,10 @@ body.cross-screen{background:#000}
 /* V29: reuse the Einstein artwork, framing only the face within the former flower's space. */
 .brand-einstein{display:inline-block;position:relative;width:1.12em;height:1.12em;overflow:hidden;border-radius:50%;vertical-align:-.18em;margin-right:.20em;flex:none;background:#fff}
 .brand-einstein img{position:absolute;display:block;width:150%;height:150%;max-width:none;left:-25%;top:-50%;object-fit:cover}
+
+/* V30: empty input cells white, entered characters peach; blocked cells remain black. */
+#cross .board .cell{background:#fff;color:#202020;border-right-color:#777;border-bottom-color:#777}
+#cross .board .cell.filled{background:#ffe0bd;color:#38271a}
+#cross .board .cell.given{background:#d9eefb;color:#143a55}
+#cross .board .cell.selected,#cross .board .cell.clue-start{box-shadow:inset 0 0 0 3px #ee9b26;outline:0}
+#cross .board .cell.corrected{background:#ffd1a0;color:#4b2000;box-shadow:inset 0 0 0 2px #b05b18}
